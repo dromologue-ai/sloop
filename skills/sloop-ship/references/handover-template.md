@@ -1,0 +1,58 @@
+# Release handover: <change>
+
+The release record is this dated handover document, kept at the path specified in
+the plan. Identify the change, release or version, date and deployed artefact
+or deployment evidence. Record the agreed signal, its collection location and
+the evidence used to read the outcome.
+
+Record the dated outcome and its evidence here: what the release settled, and
+what it changes about the next change. Do not invent an outcome where the identified signal supplies no evidence.
+
+## Delivery artefacts
+
+The bundle is a versioned package or indexed collection another pod can
+retrieve and use. Each row below needs an artefact or an accessible versioned
+reference. A required artefact that is missing remains marked missing, and
+S-ship-06 is incomplete.
+
+| Artefact | Contents | Versioned location |
+|---|---|---|
+| Specification | Scoped delta and its criteria | <location> |
+| Plan | Delivery steps, obligations selection and run instructions | <location> |
+| Coverage matrix | Criteria linked to checks | <location> |
+| Evals or tests | Checks, dependencies, run instructions and dated results | <location> |
+| Cost profile | Measured values and their basis; estimates and missing measurements identified | <location> |
+| Guardrails | Applicable controls and unresolved findings | <location> |
+| Observability | Agreed signal, collection location and reading instructions | <location> |
+| Manifest | Change/version, artefact locations and contract clauses or requirement identifiers | <location> |
+
+## Review
+
+The reviewer, who did not build the change, and what they were given: the
+specification, the plan and the range of commits, not the builder's working
+notes (S-ship-09).
+
+| Finding | Severity | Fixed, or checked and wrong, with the evidence |
+|---|---|---|
+| <finding> | <highest / middle / lowest> | <fix and where, or the test or code that shows it is wrong> |
+
+## Evidence behind each claim
+
+Every claim in this record that something passes, is fixed or is done, with the
+command that shows it and its output, run after the last change it covers
+(S-ship-10). A claim with no row here is not made.
+
+| Claim | Command | Output, and when it ran |
+|---|---|---|
+| <claim> | <command> | <result, date> |
+
+## Calls made during implementation
+
+Each decision taken without stopping for a person: what was decided, why, and
+what it costs if it is wrong.
+
+| Call | Why | What it costs if it is wrong |
+|---|---|---|
+| <decision> | <reason> | <cost> |
+
+Use the project's actual commands throughout.
