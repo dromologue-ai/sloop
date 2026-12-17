@@ -27,6 +27,14 @@ templates and working disciplines, so put a template in the `references/` of
 the step that produces it. Nothing in a skill should depend on one model,
 vendor or agent tool.
 
+The measures skill is the one skill that carries code. A change to
+`skills/sloop-measures/scripts/` keeps to the standard library, adds or changes
+a test bound by a `SPEC:` marker to an acceptance criterion in that skill's
+`references/definitions.md`, and passes
+`python3 -m unittest discover -s skills/sloop-measures/scripts/tests`, which
+the repository's CI runs on every pull request. A change to a measure's
+definition raises that definition's version as well as the skill's.
+
 Write in plain British English, in the simplest language that carries the
 point. Leave out client names, company details, personal data and secrets,
 including in examples, which should be clearly fictional.
@@ -39,5 +47,6 @@ in the next published version.
 
 ## Licence
 
-The repository is licensed under CC BY 4.0, and by opening a pull request you
-agree that your contribution is licensed the same way.
+The repository is licensed under CC BY 4.0, except the measures script and its
+tests, which are licensed under MIT. By opening a pull request you agree that
+your contribution is licensed the same way as the files it changes.

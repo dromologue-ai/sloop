@@ -1,0 +1,1337 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright 2026 dromologue.ai
+"""Collect the S Loop measures from a repository's own records.
+
+The collector reads git, the deployment record, the work tracker and the
+incident record through adapters, turns what it finds into dated events, and
+computes each measure from those events alone. It writes
+measures/measures.json and one event file a month under measures/events/.
+
+Python 3.10 or later, standard library only. Run `measures.py --help`.
+
+There is one set of measures for a repository, and it lives on the remote.
+Every command fetches the remote's default branch, works on its copy in a
+temporary worktree, and pushes any update straight back, so nobody keeps a
+private copy that disagrees with everybody else's. `--local` works on the
+current checkout instead.
+
+A measurement never blocks: `collect`, `status` and the record commands exit 0
+whatever the readings are. Only `validate` fails, and only on an invalid file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import fnmatch
+import glob
+import html
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+GENERATOR_VERSION = "0.1.0"
+SCHEMA_VERSION = "1.0.0"
+CONFIG_VERSION = "1.0.0"
+SCHEMA_URL = (
+    "https://raw.githubusercontent.com/dromologue-ai/sloop/main/"
+    "skills/sloop-measures/references/measures.schema.json"
+)
+SCHEMA_PATH = Path(__file__).resolve().parent.parent / "references" / "measures.schema.json"
+
+MEASURES_DIR = "measures"
+CONFIG_FILE = "config.json"
+OUTPUT_FILE = "measures.json"
+EVENTS_DIR = "events"
+MONTHS_REPORTED = 12
+
+# The standard definitions. A change to any of these raises its version and
+# records the date in references/definitions.md (S-measures-04).
+DEFINITIONS: list[dict[str, Any]] = [
+    {
+        "id": "cycle-time",
+        "version": "1.0.0",
+        "label": "Cycle time",
+        "description": (
+            "Days from a work item first entering an in-progress state to the "
+            "first production deployment that carries it."
+        ),
+        "measure_kind": "time",
+        "unit": "days",
+        "frequency": "monthly",
+        "start": "work_item.started",
+        "stop": "deployment.succeeded",
+        "aggregates": ["median", "p85"],
+        "requires": ["deployments", "work_items"],
+        "quality": {"min_evidence": 5, "max_age_seconds": 604800},
+        "proves": ["S-specify-05", "S-method-05"],
+    },
+    {
+        "id": "change-failure-rate",
+        "version": "1.0.0",
+        "label": "Change failure rate",
+        "description": (
+            "The percentage of production deployments in the period that led to "
+            "a failure needing remediation: a rollback, an unplanned fix, or an "
+            "incident attributed to the deployment."
+        ),
+        "measure_kind": "rate",
+        "unit": "percent",
+        "frequency": "monthly",
+        "numerator": "deployment.succeeded with failure.attributed",
+        "denominator": "deployment.succeeded",
+        "requires": ["deployments"],
+        "quality": {"min_evidence": 5, "max_age_seconds": 604800},
+        "proves": ["S-ship-02", "S-ship-07", "S-ship-09"],
+    },
+]
+
+DEFAULT_CONFIG: dict[str, Any] = {
+    "config_version": CONFIG_VERSION,
+    "deployments": {
+        "source": "tags",
+        "tag_pattern": "v*",
+        "handover_glob": "docs/handovers/*.md",
+        "environment": "production",
+    },
+    "work_items": {
+        "source": "none",
+        "project_keys": [],
+        "exclude_issue_types": ["Epic"],
+        "lookback_days": 365,
+    },
+    "failures": {
+        "sources": ["reverts", "hotfixes", "recorded"],
+        "hotfix_pattern": r"(?i)^hotfix\b",
+        "attribution_window_days": 7,
+        "incident_jql": "",
+    },
+    "windows_days": [30, 90],
+    "confluence": {"page_id": ""},
+    "store": {"branch": ""},
+}
+
+KEY_PATTERN = re.compile(r"\b([A-Z][A-Z0-9]{1,9}-[0-9]+)\b")
+REVERT_PATTERN = re.compile(r"This reverts commit ([0-9a-f]{7,40})")
+HANDOVER_PATTERN = re.compile(r"<!--\s*sloop-release:\s*(\{.*?\})\s*-->", re.S)
+
+
+class SourceError(Exception):
+    """A source could not be read. `status` is what the measures file records."""
+
+    def __init__(self, status: str, detail: str):
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+# --------------------------------------------------------------------------
+# Time
+
+
+def parse_time(value: str) -> datetime:
+    """Parse ISO 8601 as git and Jira write it, and return it in UTC."""
+    text = value.strip().replace("Z", "+00:00")
+    text = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", text)
+    moment = datetime.fromisoformat(text)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
+
+
+def fmt_time(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def now_utc() -> datetime:
+    override = os.environ.get("SLOOP_MEASURES_NOW")
+    return parse_time(override) if override else datetime.now(timezone.utc)
+
+
+# --------------------------------------------------------------------------
+# Configuration and files
+
+
+def merge(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    out = json.loads(json.dumps(base))
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def load_config(root: Path) -> dict[str, Any]:
+    path = root / MEASURES_DIR / CONFIG_FILE
+    if not path.exists():
+        return json.loads(json.dumps(DEFAULT_CONFIG))
+    return merge(DEFAULT_CONFIG, json.loads(path.read_text(encoding="utf-8")))
+
+
+def load_events(root: Path) -> dict[str, dict[str, Any]]:
+    events: dict[str, dict[str, Any]] = {}
+    for path in sorted((root / MEASURES_DIR / EVENTS_DIR).glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                event = json.loads(line)
+                events[event["id"]] = event
+    return events
+
+
+def render_events(events: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """Group events into one JSON Lines file a month, in a stable order."""
+    months: dict[str, list[dict[str, Any]]] = {}
+    for event in events.values():
+        months.setdefault(event["at"][:7], []).append(event)
+    files = {}
+    for month, items in months.items():
+        items.sort(key=lambda e: (e["at"], e["id"]))
+        files[f"{month}.jsonl"] = "".join(
+            json.dumps(e, sort_keys=True, separators=(",", ":")) + "\n" for e in items
+        )
+    return files
+
+
+def write_events(root: Path, events: dict[str, dict[str, Any]]) -> list[str]:
+    directory = root / MEASURES_DIR / EVENTS_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    wanted = render_events(events)
+    changed = []
+    for name, text in wanted.items():
+        path = directory / name
+        if not path.exists() or path.read_text(encoding="utf-8") != text:
+            path.write_text(text, encoding="utf-8")
+            changed.append(str(path.relative_to(root)))
+    for path in directory.glob("*.jsonl"):
+        if path.name not in wanted:
+            path.unlink()
+            changed.append(str(path.relative_to(root)))
+    return changed
+
+
+# --------------------------------------------------------------------------
+# Git
+
+
+def git(root: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(root), *args],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise SourceError("failed", f"git {args[0]}: {result.stderr.strip()[:200]}")
+    return result.stdout
+
+
+def git_commits(root: Path, *rev: str) -> list[dict[str, Any]]:
+    out = git(root, "log", "--format=%H%x1f%cI%x1f%s%x1f%b%x1e", *rev)
+    commits = []
+    for record in out.split("\x1e"):
+        record = record.strip("\n")
+        if not record:
+            continue
+        sha, at, subject, body = (record.split("\x1f") + ["", "", "", ""])[:4]
+        commits.append({"sha": sha, "at": parse_time(at), "subject": subject, "body": body})
+    return commits
+
+
+def keys_in(text: str, projects: list[str]) -> set[str]:
+    keys = set(KEY_PATTERN.findall(text))
+    if projects:
+        keys = {k for k in keys if k.split("-")[0] in projects}
+    return keys
+
+
+# --------------------------------------------------------------------------
+# Deployment sources
+
+
+def deployments_from_tags(root: Path, pattern: str) -> list[dict[str, Any]]:
+    out = git(
+        root,
+        "for-each-ref",
+        "refs/tags",
+        "--format=%(refname:short)%1f%(creatordate:iso-strict)%1f%(*objectname)%1f%(objectname)",
+    )
+    found = []
+    for line in out.splitlines():
+        name, at, peeled, obj = (line.split("\x1f") + ["", "", "", ""])[:4]
+        if fnmatch.fnmatch(name, pattern):
+            found.append({"ref": name, "at": parse_time(at), "sha": peeled or obj})
+    return found
+
+
+def deployments_from_handovers(root: Path, pattern: str) -> list[dict[str, Any]]:
+    found = []
+    for name in sorted(glob.glob(str(root / pattern))):
+        text = Path(name).read_text(encoding="utf-8")
+        for block in HANDOVER_PATTERN.findall(text):
+            try:
+                data = json.loads(block)
+                at = parse_time(data["at"])
+            except (ValueError, KeyError, TypeError):
+                continue  # an unfilled template line, or a malformed one, is not a deployment
+            if data.get("environment", "production") != "production":
+                continue
+            found.append(
+                {
+                    "ref": str(data.get("release") or Path(name).stem),
+                    "at": at,
+                    "sha": str(data.get("sha", "")),
+                }
+            )
+    return found
+
+
+def link_deployments(
+    root: Path,
+    deployments: list[dict[str, Any]],
+    projects: list[str],
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Join each deployment to the work item keys in the commits it shipped.
+
+    Returns the deployments with their links, and a map from commit to the
+    first deployment that shipped it.
+    """
+    deployments = sorted(deployments, key=lambda d: (d["at"], d["ref"]))
+    shipped: dict[str, str] = {}
+    previous = ""
+    for deployment in deployments:
+        deployment["links"] = []
+        if not deployment.get("sha"):
+            continue
+        rev = [f"{previous}..{deployment['sha']}"] if previous else [deployment["sha"]]
+        try:
+            commits = git_commits(root, *rev)
+        except SourceError:
+            continue
+        keys: set[str] = set()
+        for commit in commits:
+            shipped.setdefault(commit["sha"], deployment["ref"])
+            keys |= keys_in(commit["subject"] + "\n" + commit["body"], projects)
+        deployment["links"] = sorted(keys)
+        previous = deployment["sha"]
+    return deployments, shipped
+
+
+def deployment_event(deployment: dict[str, Any], source: str) -> dict[str, Any]:
+    return {
+        "id": f"deploy:{deployment['ref']}",
+        "type": "deployment.succeeded",
+        "at": fmt_time(deployment["at"]),
+        "source": source,
+        "ref": deployment["ref"],
+        "links": deployment.get("links", []),
+    }
+
+
+# --------------------------------------------------------------------------
+# Failure attribution from git
+
+
+def failures_from_git(
+    root: Path,
+    deployments: list[dict[str, Any]],
+    shipped: dict[str, str],
+    config: dict[str, Any],
+) -> list[dict[str, Any]]:
+    sources = config["failures"]["sources"]
+    window = timedelta(days=config["failures"]["attribution_window_days"])
+    by_ref = {d["ref"]: d for d in deployments}
+    hotfix = re.compile(config["failures"]["hotfix_pattern"])
+    failures = []
+    try:
+        commits = git_commits(root, "HEAD")
+    except SourceError:
+        return failures
+    for commit in commits:
+        if "reverts" in sources:
+            for reverted in REVERT_PATTERN.findall(commit["body"]):
+                ref = next(
+                    (v for k, v in shipped.items() if k.startswith(reverted)), None
+                )
+                if ref and timedelta(0) <= commit["at"] - by_ref[ref]["at"] <= window:
+                    failures.append(
+                        failure_event("revert", commit["sha"][:12], commit["at"], ref)
+                    )
+        if "hotfixes" in sources and hotfix.search(commit["subject"]):
+            before = [d for d in deployments if d["at"] < commit["at"]]
+            if before and commit["at"] - before[-1]["at"] <= window:
+                failures.append(
+                    failure_event("hotfix", commit["sha"][:12], commit["at"], before[-1]["ref"])
+                )
+    return failures
+
+
+def failure_event(kind: str, ref: str, at: datetime, deployment: str) -> dict[str, Any]:
+    return {
+        "id": f"failure:{kind}:{ref}",
+        "type": "failure.attributed",
+        "at": fmt_time(at),
+        "source": "derived",
+        "ref": ref,
+        "kind": kind,
+        "links": [deployment],
+    }
+
+
+def failures_from_incidents(
+    incidents: list[dict[str, Any]],
+    deployments: list[dict[str, Any]],
+    window_days: int,
+) -> list[dict[str, Any]]:
+    """Attribute each incident to the latest deployment, within the window,
+    that shipped a work item the incident is linked to."""
+    window = timedelta(days=window_days)
+    failures = []
+    for incident in incidents:
+        opened = parse_time(incident["at"])
+        candidates = [
+            d
+            for d in deployments
+            if set(d.get("links", [])) & set(incident.get("links", []))
+            and timedelta(0) <= opened - d["at"] <= window
+        ]
+        if candidates:
+            target = max(candidates, key=lambda d: d["at"])
+            failures.append(failure_event("incident", incident["ref"], opened, target["ref"]))
+    return failures
+
+
+# --------------------------------------------------------------------------
+# Jira Cloud
+
+
+Http = Callable[[str, str, dict[str, Any] | None], dict[str, Any]]
+
+
+def jira_http(base_url: str, email: str, token: str) -> Http:
+    credential = base64.b64encode(f"{email}:{token}".encode()).decode()
+
+    def call(method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        data = json.dumps(body).encode() if body is not None else None
+        request = urllib.request.Request(
+            base_url.rstrip("/") + path,
+            data=data,
+            method=method,
+            headers={
+                "Authorization": f"Basic {credential}",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.loads(response.read().decode() or "{}")
+        except urllib.error.HTTPError as error:
+            status = "auth_failed" if error.code in (401, 403) else "failed"
+            raise SourceError(status, f"HTTP {error.code} from {path.split('?')[0]}") from None
+        except urllib.error.URLError as error:
+            raise SourceError("failed", f"cannot reach the site: {error.reason}") from None
+
+    return call
+
+
+class JiraAdapter:
+    """Reads work item clocks and incidents from Jira Cloud.
+
+    Stores keys and timestamps only: never summaries, names or descriptions.
+    """
+
+    def __init__(self, http: Http, config: dict[str, Any]):
+        self.http = http
+        self.config = config
+        self._categories: dict[str, str] | None = None
+
+    def categories(self) -> dict[str, str]:
+        if self._categories is None:
+            statuses = self.http("GET", "/rest/api/3/status", None)
+            self._categories = {
+                str(s["id"]): s.get("statusCategory", {}).get("key", "") for s in statuses
+            }
+        return self._categories
+
+    def search(self, jql: str, fields: str, expand: str = "") -> list[dict[str, Any]]:
+        issues: list[dict[str, Any]] = []
+        token = ""
+        while True:
+            params = {"jql": jql, "fields": fields, "maxResults": "100"}
+            if expand:
+                params["expand"] = expand
+            if token:
+                params["nextPageToken"] = token
+            page = self.http("GET", "/rest/api/3/search/jql?" + urllib.parse.urlencode(params), None)
+            issues.extend(page.get("issues", []))
+            token = page.get("nextPageToken") or ""
+            if page.get("isLast", True) or not token:
+                return issues
+
+    def histories(self, issue: dict[str, Any]) -> list[dict[str, Any]]:
+        changelog = issue.get("changelog") or {}
+        histories = list(changelog.get("histories", []))
+        total = changelog.get("total", len(histories))
+        start = len(histories)
+        while start < total:
+            page = self.http(
+                "GET", f"/rest/api/3/issue/{issue['key']}/changelog?startAt={start}&maxResults=100", None
+            )
+            values = page.get("values", [])
+            if not values:
+                break
+            histories.extend(values)
+            start += len(values)
+        return histories
+
+    def work_item_events(self, since: str | None) -> list[dict[str, Any]]:
+        settings = self.config["work_items"]
+        projects = ", ".join(settings["project_keys"])
+        clauses = [f"project in ({projects})"]
+        excluded = settings.get("exclude_issue_types") or []
+        if excluded:
+            clauses.append("issuetype not in (" + ", ".join(f'"{t}"' for t in excluded) + ")")
+        if since:
+            moment = parse_time(since) - timedelta(days=1)
+            clauses.append(f'updated >= "{moment.strftime("%Y-%m-%d %H:%M")}"')
+        else:
+            clauses.append(f"updated >= -{int(settings['lookback_days'])}d")
+        jql = " AND ".join(clauses) + " ORDER BY updated ASC"
+        categories = self.categories()
+        events = []
+        for issue in self.search(jql, "status,updated", expand="changelog"):
+            transitions = []
+            for history in self.histories(issue):
+                for item in history.get("items", []):
+                    if item.get("field") == "status":
+                        category = categories.get(str(item.get("to")), "")
+                        transitions.append((parse_time(history["created"]), category))
+            transitions.sort()
+            started = next((t for t, c in transitions if c == "indeterminate"), None)
+            done = [t for t, c in transitions if c == "done"]
+            current = (issue.get("fields", {}).get("status") or {}).get("statusCategory", {}).get("key")
+            key = issue["key"]
+            if started:
+                events.append(self.event(key, "work_item.started", started))
+            if done and current == "done":
+                events.append(self.event(key, "work_item.done", done[-1]))
+        return events
+
+    def incident_events(self) -> list[dict[str, Any]]:
+        jql = self.config["failures"].get("incident_jql") or ""
+        if not jql:
+            return []
+        lookback = int(self.config["work_items"]["lookback_days"])
+        events = []
+        for issue in self.search(f"({jql}) AND created >= -{lookback}d", "created,issuelinks"):
+            links = set()
+            for link in issue.get("fields", {}).get("issuelinks", []) or []:
+                for side in ("inwardIssue", "outwardIssue"):
+                    if link.get(side, {}).get("key"):
+                        links.add(link[side]["key"])
+            events.append(
+                {
+                    "id": f"jira:{issue['key']}:incident",
+                    "type": "incident.opened",
+                    "at": fmt_time(parse_time(issue["fields"]["created"])),
+                    "source": "jira",
+                    "ref": issue["key"],
+                    "links": sorted(links),
+                }
+            )
+        return events
+
+    @staticmethod
+    def event(key: str, kind: str, at: datetime) -> dict[str, Any]:
+        suffix = kind.split(".")[1]
+        return {
+            "id": f"jira:{key}:{suffix}",
+            "type": kind,
+            "at": fmt_time(at),
+            "source": "jira",
+            "ref": key,
+            "links": [],
+        }
+
+
+def jira_from_env(config: dict[str, Any]) -> JiraAdapter:
+    missing = [n for n in ("JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN") if not os.environ.get(n)]
+    if missing:
+        raise SourceError("not_configured", "missing environment: " + ", ".join(missing))
+    http = jira_http(os.environ["JIRA_BASE_URL"], os.environ["JIRA_EMAIL"], os.environ["JIRA_API_TOKEN"])
+    return JiraAdapter(http, config)
+
+
+# --------------------------------------------------------------------------
+# Calculation
+
+
+def percentile(values: list[float], fraction: float) -> float:
+    """Linear interpolation between closest ranks."""
+    ordered = sorted(values)
+    if not ordered:
+        raise ValueError("no values")
+    position = (len(ordered) - 1) * fraction
+    lower = int(position)
+    upper = min(lower + 1, len(ordered) - 1)
+    return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
+
+
+def month_bounds(month: str) -> tuple[datetime, datetime]:
+    start = datetime.strptime(month + "-01", "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    following = (start + timedelta(days=32)).replace(day=1)
+    return start, following
+
+
+def periods(as_of: datetime, windows: list[int], first: datetime | None) -> list[dict[str, Any]]:
+    found = []
+    for days in windows:
+        found.append(
+            {"period": f"rolling-{days}d", "start": as_of - timedelta(days=days), "end": as_of}
+        )
+    if first is None:
+        return found
+    month = as_of.strftime("%Y-%m")
+    months = []
+    while len(months) < MONTHS_REPORTED:
+        start, end = month_bounds(month)
+        if end <= first:
+            break
+        months.append({"period": month, "start": start, "end": min(end, as_of)})
+        month = (start - timedelta(days=1)).strftime("%Y-%m")
+    return found + months
+
+
+def compute(
+    events: dict[str, dict[str, Any]],
+    config: dict[str, Any],
+    sources: list[dict[str, Any]],
+    as_of: datetime,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    deployments = sorted(
+        (e for e in events.values() if e["type"] == "deployment.succeeded"),
+        key=lambda e: (e["at"], e["id"]),
+    )
+    for d in deployments:
+        d["_at"] = parse_time(d["at"])
+    failed_refs = {
+        link
+        for e in events.values()
+        if e["type"] == "failure.attributed"
+        for link in e.get("links", [])
+    }
+    started = {
+        e["ref"]: parse_time(e["at"]) for e in events.values() if e["type"] == "work_item.started"
+    }
+
+    # Each work item's cycle time, placed at the deployment that carried it.
+    cycles: list[tuple[datetime, float]] = []
+    linked_keys: set[str] = set()
+    for key, began in started.items():
+        carrying = [d for d in deployments if key in d.get("links", []) and d["_at"] >= began]
+        if carrying:
+            stop = carrying[0]["_at"]
+            cycles.append((stop, (stop - began).total_seconds() / 86400))
+    for d in deployments:
+        linked_keys |= set(d.get("links", []))
+
+    status_of = {s["id"]: s["status"] for s in sources}
+    work_source = config["work_items"]["source"]
+    readings = []
+    first = deployments[0]["_at"] if deployments else None
+    for definition in DEFINITIONS:
+        blocked = source_block(definition, config, status_of)
+        for window in periods(as_of, config["windows_days"], first):
+            reading: dict[str, Any] = {
+                "measure": definition["id"],
+                "definition_version": definition["version"],
+                "period": window["period"],
+                "value": None,
+                "n": 0,
+                "status": "ok",
+            }
+            in_window = [d for d in deployments if window["start"] <= d["_at"] < window["end"]]
+            if definition["id"] == "cycle-time":
+                values = [v for at, v in cycles if window["start"] <= at < window["end"]]
+                reading["n"] = len(values)
+                reading["aggregates"] = {"median": None, "p85": None}
+                if values:
+                    reading["aggregates"] = {
+                        "median": round(percentile(values, 0.5), 2),
+                        "p85": round(percentile(values, 0.85), 2),
+                    }
+                    reading["value"] = reading["aggregates"]["median"]
+            else:
+                failed = [d for d in in_window if d["ref"] in failed_refs]
+                reading["n"] = len(in_window)
+                reading["numerator"] = len(failed)
+                reading["denominator"] = len(in_window)
+                if in_window:
+                    reading["value"] = round(100 * len(failed) / len(in_window), 1)
+            if blocked:
+                reading["status"] = blocked
+            elif reading["n"] < definition["quality"]["min_evidence"]:
+                reading["status"] = "insufficient_evidence"
+            if reading["status"] != "ok":
+                reading["value"] = None
+                if "aggregates" in reading:
+                    reading["aggregates"] = {"median": None, "p85": None}
+            if window["period"][:4].isdigit():
+                reading["evidence"] = f"{EVENTS_DIR}/{window['period']}.jsonl"
+            readings.append(reading)
+
+    with_items = [d for d in deployments if d.get("links")]
+    quality: dict[str, Any] = {
+        "deployments": len(deployments),
+        "deployments_without_work_items": (
+            round(1 - len(with_items) / len(deployments), 3) if deployments else None
+        ),
+        "work_items_without_start": (
+            len({k for k in linked_keys if k not in started}) if work_source != "none" else None
+        ),
+        "failures_attributed": len(
+            [e for e in events.values() if e["type"] == "failure.attributed"]
+        ),
+    }
+    for d in deployments:
+        d.pop("_at", None)
+    return readings, quality
+
+
+def source_block(
+    definition: dict[str, Any], config: dict[str, Any], status_of: dict[str, str]
+) -> str | None:
+    for need in definition["requires"]:
+        if need == "work_items" and config["work_items"]["source"] == "none":
+            return "no_source"
+        status = status_of.get(need)
+        if status and status != "ok":
+            return "source_failed"
+    return None
+
+
+# --------------------------------------------------------------------------
+# Collection
+
+
+def collect(root: Path, http: Http | None = None, store: Path | None = None) -> dict[str, Any]:
+    """Read every source, rebuild the events and return the measures document.
+
+    `root` is the repository whose history is read; `store` is the checkout
+    holding the shared measures files, normally a temporary worktree of the
+    remote's default branch. `http` replaces the Jira client in tests.
+    """
+    store = store or root
+    config = load_config(store)
+    events = load_events(store)
+    as_of = now_utc()
+    previous = read_json(store / MEASURES_DIR / OUTPUT_FILE)
+    previous_sources = {s["id"]: s for s in (previous or {}).get("sources", [])}
+    sources: list[dict[str, Any]] = []
+
+    # Everything derived from git is rebuilt from scratch on each run.
+    events = {k: v for k, v in events.items() if v["source"] not in ("tags", "handovers", "derived")}
+    projects = config["work_items"]["project_keys"]
+    deploy = config["deployments"]
+    source_name = deploy["source"]
+    raw: list[dict[str, Any]] = []
+    deploy_status = {"id": "deployments", "adapter": source_name, "status": "ok", "last_sync": fmt_time(as_of)}
+    try:
+        if source_name == "tags":
+            raw = deployments_from_tags(root, deploy["tag_pattern"])
+        elif source_name == "handovers":
+            raw = deployments_from_handovers(root, deploy["handover_glob"])
+        elif source_name == "recorded":
+            raw = [
+                {"ref": e["ref"], "at": parse_time(e["at"]), "sha": e.get("sha", "")}
+                for e in events.values()
+                if e["type"] == "deployment.succeeded" and e["source"] == "recorded"
+            ]
+        else:
+            raise SourceError("not_configured", f"unknown deployment source {source_name!r}")
+    except SourceError as error:
+        deploy_status.update(status=error.status, detail=error.detail)
+    linked, shipped = link_deployments(root, raw, projects)
+    for deployment in linked:
+        event = deployment_event(deployment, source_name)
+        if source_name == "recorded":
+            event["sha"] = deployment.get("sha", "")
+        events[event["id"]] = event
+    sources.append(deploy_status)
+
+    for failure in failures_from_git(root, linked, shipped, config):
+        events[failure["id"]] = failure
+
+    if config["work_items"]["source"] == "jira":
+        state = {"id": "work_items", "adapter": "jira-cloud", "status": "ok", "last_sync": fmt_time(as_of)}
+        try:
+            adapter = JiraAdapter(http, config) if http else jira_from_env(config)
+            since = previous_sources.get("work_items", {}).get("cursor")
+            for event in adapter.work_item_events(since):
+                events[event["id"]] = event
+            for event in adapter.incident_events():
+                events[event["id"]] = event
+            state["cursor"] = fmt_time(as_of)
+        except SourceError as error:
+            state.update(status=error.status, detail=error.detail)
+            prior = previous_sources.get("work_items", {})
+            if prior.get("cursor"):
+                state["cursor"] = prior["cursor"]
+            if prior.get("last_sync"):
+                state["last_sync"] = prior["last_sync"]
+        sources.append(state)
+
+    incidents = [e for e in events.values() if e["type"] == "incident.opened"]
+    for failure in failures_from_incidents(
+        incidents, linked, config["failures"]["attribution_window_days"]
+    ):
+        events[failure["id"]] = failure
+
+    readings, quality = compute(events, config, sources, as_of)
+    document = {
+        "$schema": SCHEMA_URL,
+        "schema_version": SCHEMA_VERSION,
+        "generated_at": fmt_time(as_of),
+        "as_of": as_of.strftime("%Y-%m-%d"),
+        "generator": {"name": "sloop-measures", "version": GENERATOR_VERSION},
+        "sources": sources,
+        "definitions": [
+            {k: v for k, v in d.items() if k != "requires"} for d in DEFINITIONS
+        ],
+        "readings": readings,
+        "quality": quality,
+    }
+    return {"document": document, "events": events}
+
+
+def read_json(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def comparable(document: dict[str, Any] | None) -> str:
+    """The document without the fields that change on every run."""
+    if document is None:
+        return ""
+    copy = json.loads(json.dumps(document))
+    for key in ("generated_at", "as_of"):
+        copy.pop(key, None)
+    for source in copy.get("sources", []):
+        source.pop("last_sync", None)
+        source.pop("cursor", None)
+    return json.dumps(copy, sort_keys=True)
+
+
+def write_document(root: Path, document: dict[str, Any]) -> bool:
+    path = root / MEASURES_DIR / OUTPUT_FILE
+    if comparable(read_json(path)) == comparable(document):
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    return True
+
+
+# --------------------------------------------------------------------------
+# Validation: the subset of JSON Schema that measures.schema.json uses
+
+
+def validate(value: Any, schema: dict[str, Any], root: dict[str, Any], path: str = "$") -> list[str]:
+    if "$ref" in schema:
+        name = schema["$ref"].split("/")[-1]
+        return validate(value, root["$defs"][name], root, path)
+    errors: list[str] = []
+    kinds = schema.get("type")
+    if kinds:
+        kinds = kinds if isinstance(kinds, list) else [kinds]
+        checks = {
+            "object": lambda v: isinstance(v, dict),
+            "array": lambda v: isinstance(v, list),
+            "string": lambda v: isinstance(v, str),
+            "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+            "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+            "null": lambda v: v is None,
+            "boolean": lambda v: isinstance(v, bool),
+        }
+        if not any(checks[k](value) for k in kinds):
+            return [f"{path}: expected {' or '.join(kinds)}"]
+    if "enum" in schema and value not in schema["enum"]:
+        errors.append(f"{path}: {value!r} is not one of {schema['enum']}")
+    if isinstance(value, str) and "pattern" in schema and not re.search(schema["pattern"], value):
+        errors.append(f"{path}: {value!r} does not match {schema['pattern']}")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if "minimum" in schema and value < schema["minimum"]:
+            errors.append(f"{path}: below {schema['minimum']}")
+        if "maximum" in schema and value > schema["maximum"]:
+            errors.append(f"{path}: above {schema['maximum']}")
+    if isinstance(value, dict):
+        for key in schema.get("required", []):
+            if key not in value:
+                errors.append(f"{path}: missing {key}")
+        properties = schema.get("properties", {})
+        for key, item in value.items():
+            if key in properties:
+                errors.extend(validate(item, properties[key], root, f"{path}.{key}"))
+            elif schema.get("additionalProperties") is False:
+                errors.append(f"{path}: unexpected field {key}")
+    if isinstance(value, list) and "items" in schema:
+        for index, item in enumerate(value):
+            errors.extend(validate(item, schema["items"], root, f"{path}[{index}]"))
+    return errors
+
+
+def load_schema() -> dict[str, Any]:
+    return json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+def validate_all(root: Path) -> list[str]:
+    schema = load_schema()
+    document = read_json(root / MEASURES_DIR / OUTPUT_FILE)
+    if document is None:
+        return [f"{MEASURES_DIR}/{OUTPUT_FILE} does not exist"]
+    errors = validate(document, schema, schema)
+    major = str(document.get("schema_version", "0")).split(".")[0]
+    if major != SCHEMA_VERSION.split(".")[0]:
+        errors.append(f"$.schema_version: this collector reads {SCHEMA_VERSION.split('.')[0]}.x only")
+    event_schema = {"$ref": "#/$defs/event"}
+    for path in sorted((root / MEASURES_DIR / EVENTS_DIR).glob("*.jsonl")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if line.strip():
+                errors.extend(validate(json.loads(line), event_schema, schema, f"{path.name}:{number}"))
+    return errors
+
+
+# --------------------------------------------------------------------------
+# Status
+
+
+def status_report(root: Path) -> tuple[list[str], dict[str, Any]]:
+    document = read_json(root / MEASURES_DIR / OUTPUT_FILE)
+    if document is None:
+        return (
+            [
+                "No measures file in this repository.",
+                "Say \"initialise the measures\", or run: measures.py init",
+            ],
+            {"present": False},
+        )
+    now = now_utc()
+    age = (now - parse_time(document["generated_at"])).total_seconds()
+    lines = [f"Measures as of {document['as_of']}, written by sloop-measures {document['generator']['version']}."]
+    summary: dict[str, Any] = {"present": True, "age_seconds": int(age), "measures": {}, "sources": {}}
+    errors = validate_all(root)
+    if errors:
+        lines.append(f"The file does not match its schema ({len(errors)} problems); first: {errors[0]}")
+    for source in document["sources"]:
+        note = f" ({source['detail']})" if source.get("detail") else ""
+        lines.append(f"Source {source['id']} via {source['adapter']}: {source['status']}{note}, last answered {source['last_sync']}.")
+        summary["sources"][source["id"]] = source["status"]
+    for definition in document["definitions"]:
+        max_age = definition["quality"]["max_age_seconds"]
+        current = [
+            r for r in document["readings"]
+            if r["measure"] == definition["id"] and r["period"].startswith("rolling-")
+        ]
+        for reading in current:
+            status = "stale" if age > max_age else reading["status"]
+            if status == "ok":
+                if definition["measure_kind"] == "time":
+                    agg = reading["aggregates"]
+                    shown = f"median {agg['median']} {definition['unit']}, 85th percentile {agg['p85']}"
+                else:
+                    shown = f"{reading['value']}% ({reading['numerator']} of {reading['denominator']} deployments)"
+            else:
+                shown = f"cannot be read: {status.replace('_', ' ')} (n={reading['n']})"
+            lines.append(f"{definition['label']}, {reading['period']}: {shown}.")
+            summary["measures"][f"{definition['id']}/{reading['period']}"] = status
+    quality = document["quality"]
+    if quality.get("deployments_without_work_items") is not None:
+        lines.append(
+            f"{round(100 * quality['deployments_without_work_items'])}% of {quality['deployments']} "
+            "deployments carry no work item key."
+        )
+    return lines, summary
+
+
+# --------------------------------------------------------------------------
+# Recording events from a pipeline or by hand
+
+
+def record(root: Path, event: dict[str, Any]) -> None:
+    events = load_events(root)
+    events[event["id"]] = event
+    write_events(root, events)
+
+
+# --------------------------------------------------------------------------
+# Confluence page, generated from the file and overwritten each time
+
+
+def confluence_html(document: dict[str, Any]) -> str:
+    rows = []
+    labels = {d["id"]: d for d in document["definitions"]}
+    for reading in document["readings"]:
+        definition = labels[reading["measure"]]
+        if reading["status"] != "ok":
+            value = "cannot be read: " + reading["status"].replace("_", " ")
+        elif definition["measure_kind"] == "time":
+            value = f"median {reading['aggregates']['median']}, p85 {reading['aggregates']['p85']} {definition['unit']}"
+        else:
+            value = f"{reading['value']}%"
+        rows.append(
+            "<tr>"
+            + "".join(
+                f"<td>{html.escape(str(cell))}</td>"
+                for cell in (definition["label"], reading["period"], value, reading["n"], reading["definition_version"])
+            )
+            + "</tr>"
+        )
+    return (
+        "<p>Generated by sloop-measures from <code>measures/measures.json</code> on "
+        f"{html.escape(document['generated_at'])}. The repository file is the source of truth: "
+        "edits made here are overwritten on the next run.</p>"
+        "<table><tbody><tr><th>Measure</th><th>Period</th><th>Reading</th><th>n</th>"
+        "<th>Definition</th></tr>" + "".join(rows) + "</tbody></table>"
+    )
+
+
+def publish_confluence(root: Path, dry_run: bool, http: Http | None = None) -> str:
+    document = read_json(root / MEASURES_DIR / OUTPUT_FILE)
+    if document is None:
+        raise SourceError("not_configured", "no measures file to publish")
+    body = confluence_html(document)
+    if dry_run:
+        return body
+    page_id = load_config(root)["confluence"].get("page_id")
+    if not page_id:
+        raise SourceError("not_configured", "confluence.page_id is not set in measures/config.json")
+    if http is None:
+        missing = [n for n in ("CONFLUENCE_BASE_URL", "CONFLUENCE_EMAIL", "CONFLUENCE_API_TOKEN") if not os.environ.get(n)]
+        if missing:
+            raise SourceError("not_configured", "missing environment: " + ", ".join(missing))
+        http = jira_http(os.environ["CONFLUENCE_BASE_URL"], os.environ["CONFLUENCE_EMAIL"], os.environ["CONFLUENCE_API_TOKEN"])
+    page = http("GET", f"/wiki/api/v2/pages/{page_id}", None)
+    http(
+        "PUT",
+        f"/wiki/api/v2/pages/{page_id}",
+        {
+            "id": str(page_id),
+            "status": "current",
+            "title": page["title"],
+            "body": {"representation": "storage", "value": body},
+            "version": {"number": page["version"]["number"] + 1, "message": "sloop-measures update"},
+        },
+    )
+    return f"Published to Confluence page {page_id}."
+
+
+# --------------------------------------------------------------------------
+# Initialising
+
+
+def init(root: Path, args: argparse.Namespace) -> list[str]:
+    done = []
+    path = root / MEASURES_DIR / CONFIG_FILE
+    if path.exists() and not args.force:
+        done.append(f"{path.relative_to(root)} already exists; left as it is (use --force to replace it).")
+    else:
+        config = json.loads(json.dumps(DEFAULT_CONFIG))
+        config["deployments"]["source"] = args.deployments
+        if args.tag_pattern:
+            config["deployments"]["tag_pattern"] = args.tag_pattern
+        if args.jira_project:
+            config["work_items"]["source"] = "jira"
+            config["work_items"]["project_keys"] = args.jira_project
+        if args.incident_jql:
+            config["failures"]["incident_jql"] = args.incident_jql
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+        done.append(f"Wrote {path.relative_to(root)}.")
+    events = root / MEASURES_DIR / EVENTS_DIR
+    events.mkdir(parents=True, exist_ok=True)
+    keep = events / ".gitkeep"
+    if not keep.exists() and not any(events.glob("*.jsonl")):
+        keep.write_text("", encoding="utf-8")
+    ignore = root / ".gitignore"
+    lines = ignore.read_text(encoding="utf-8").splitlines() if ignore.exists() else []
+    if ".env" not in lines:
+        with ignore.open("a", encoding="utf-8") as handle:
+            if lines and lines[-1] != "":
+                handle.write("\n")
+            handle.write(".env\n")
+        done.append("Added .env to .gitignore.")
+    return done
+
+
+# --------------------------------------------------------------------------
+# The shared store: one measures file on the remote, never a copy per person
+#
+# Every command that reads or writes the measures works on the remote's copy.
+# It fetches the default branch, checks it out into a temporary worktree (the
+# person's own working tree is never touched), reads or updates the files
+# there, and pushes the update back. A rejected push is fetched, recomputed
+# and retried. `--local` works on the working tree instead, for a repository
+# with no remote or for running offline.
+
+PUSH_ATTEMPTS = 3
+BOT_NAME = "sloop-measures"
+BOT_EMAIL = "sloop-measures@users.noreply.github.com"
+
+
+class Store:
+    """Where the shared measures files live for one command."""
+
+    def __init__(self, root: Path, local: bool, remote: str = "origin", branch: str = ""):
+        self.root = root
+        self.local = local
+        self.remote = remote
+        self.branch = branch
+        self.path = root
+        self._worktree: Path | None = None
+
+    def resolve_branch(self) -> str:
+        if self.branch:
+            return self.branch
+        configured = load_config(self.root).get("store", {}).get("branch")
+        if configured:
+            return configured
+        try:
+            head = git(self.root, "symbolic-ref", "--short", f"refs/remotes/{self.remote}/HEAD").strip()
+            return head.split("/", 1)[1]
+        except SourceError:
+            pass
+        try:
+            out = git(self.root, "ls-remote", "--symref", self.remote, "HEAD")
+            match = re.search(r"ref: refs/heads/(\S+)\s+HEAD", out)
+            if match:
+                return match.group(1)
+        except SourceError:
+            pass
+        return "main"
+
+    def open(self) -> "Store":
+        if self.local:
+            return self
+        try:
+            git(self.root, "remote", "get-url", self.remote)
+        except SourceError:
+            raise SourceError(
+                "not_configured",
+                f"no remote named {self.remote!r}: the measures live on the remote. "
+                "Add one, or run with --local to work on this checkout alone.",
+            ) from None
+        self.branch = self.resolve_branch()
+        self.fetch()
+        import tempfile
+
+        self._worktree = Path(tempfile.mkdtemp(prefix="sloop-measures-"))
+        git(self.root, "worktree", "add", "--detach", "--force", str(self._worktree), self.tracking())
+        self.path = self._worktree
+        return self
+
+    def tracking(self) -> str:
+        return f"refs/remotes/{self.remote}/{self.branch}"
+
+    def fetch(self) -> None:
+        git(self.root, "fetch", "--quiet", self.remote,
+            f"+refs/heads/{self.branch}:{self.tracking()}")
+        try:
+            git(self.root, "fetch", "--quiet", "--tags", self.remote)
+        except SourceError:
+            pass  # a clashing local tag must not stop the measures
+
+    def refresh(self) -> None:
+        """Move the worktree to the remote's latest copy, before a retry."""
+        self.fetch()
+        git(self.path, "reset", "--quiet", "--hard", self.tracking())
+
+    def save(self, message: str) -> str:
+        """Commit the measures files and push them to the remote's branch."""
+        if self.local:
+            return "Written to this checkout only (--local)."
+        git(self.path, "add", "--all", MEASURES_DIR)
+        if not git(self.path, "status", "--porcelain", "--", MEASURES_DIR).strip():
+            return "No reading or source changed."
+        identity = []
+        try:
+            git(self.path, "config", "user.email")
+        except SourceError:
+            identity = ["-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}"]
+        git(self.path, *identity, "commit", "--quiet", "-m", message)
+        result = subprocess.run(
+            ["git", "-C", str(self.path), "push", "--quiet", self.remote, f"HEAD:refs/heads/{self.branch}"],
+            check=False, capture_output=True, text=True,
+        )
+        if result.returncode != 0:
+            raise PushRejected(result.stderr.strip()[:300])
+        return f"Pushed to {self.remote}/{self.branch}."
+
+    def close(self) -> None:
+        if self._worktree is not None:
+            subprocess.run(
+                ["git", "-C", str(self.root), "worktree", "remove", "--force", str(self._worktree)],
+                check=False, capture_output=True,
+            )
+            self._worktree = None
+
+
+class PushRejected(Exception):
+    pass
+
+
+def with_store(args: argparse.Namespace, root: Path, work: Callable[[Store], str], writes: bool, message: str) -> int:
+    """Run `work` against the shared store, saving and retrying when it writes."""
+    store = Store(root, local=args.local, remote=args.remote, branch=args.branch)
+    refusal = ""
+    try:
+        store.open()
+        for attempt in range(PUSH_ATTEMPTS):
+            if attempt:
+                store.refresh()
+            output = work(store)
+            if not writes:
+                print(output)
+                return 0
+            try:
+                saved = store.save(message)
+            except PushRejected as error:
+                refusal = str(error)
+                continue
+            print(output + ("\n" if output else "") + saved)
+            return 0
+        print(
+            f"Not saved: the remote refused the update {PUSH_ATTEMPTS} times ({refusal}). "
+            "Where the branch is protected, set store.branch in measures/config.json "
+            "to a branch the job may push to.",
+            file=sys.stderr,
+        )
+        return 0
+    except SourceError as error:
+        print(f"Not done: {error.detail}", file=sys.stderr)
+        return 0
+    finally:
+        store.close()
+
+
+# --------------------------------------------------------------------------
+# Command line
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="measures.py", description=__doc__.split("\n\n")[0])
+    parser.add_argument("--root", default=".", help="the repository to measure (default: here)")
+    parser.add_argument("--remote", default="origin", help="the remote holding the shared measures")
+    parser.add_argument("--branch", default="", help="the branch holding them (default: the remote's default branch)")
+    parser.add_argument("--local", action="store_true",
+                        help="read and write this checkout instead of the remote (offline or no remote)")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    p_init = commands.add_parser("init", help="write measures/config.json in this checkout and keep .env out of git")
+    p_init.add_argument("--deployments", choices=["tags", "recorded", "handovers"], default="tags")
+    p_init.add_argument("--tag-pattern", default="")
+    p_init.add_argument("--jira-project", action="append", default=[], help="a Jira project key; repeat for more")
+    p_init.add_argument("--incident-jql", default="")
+    p_init.add_argument("--force", action="store_true")
+
+    p_collect = commands.add_parser("collect", help="read every source and update the shared measures")
+    p_collect.add_argument("--dry-run", action="store_true", help="print the readings without saving")
+
+    p_status = commands.add_parser("status", help="report the shared measures file in plain language")
+    p_status.add_argument("--json", action="store_true")
+
+    commands.add_parser("validate", help="check the shared measures file and events against the schema")
+
+    p_dep = commands.add_parser("record-deployment", help="record a production deployment as it happens")
+    p_dep.add_argument("--ref", required=True, help="a release or deployment identifier")
+    p_dep.add_argument("--sha", required=True, help="the commit deployed")
+    p_dep.add_argument("--at", default="", help="ISO 8601 time; default now")
+
+    p_fail = commands.add_parser("record-failure", help="record a rollback or incident against a deployment")
+    p_fail.add_argument("--deployment", required=True, help="the deployment's ref")
+    p_fail.add_argument("--kind", required=True, choices=["rollback", "hotfix", "incident"])
+    p_fail.add_argument("--ref", required=True, help="an identifier for the failure, such as an incident key")
+    p_fail.add_argument("--at", default="", help="ISO 8601 time; default now")
+
+    p_pub = commands.add_parser("publish", help="overwrite the Confluence page from the shared measures file")
+    p_pub.add_argument("--dry-run", action="store_true", help="print the page body instead")
+
+    args = parser.parse_args(argv)
+    root = Path(args.root).resolve()
+
+    if args.command == "init":
+        print("\n".join(init(root, args)))
+        print("Commit measures/config.json through your usual review; the readings are kept on the remote.")
+        return 0
+
+    if args.command == "collect":
+        def run(store: Store) -> str:
+            # The worktree is the remote branch, sharing this repository's history and tags.
+            result = collect(store.path)
+            document = result["document"]
+            if args.dry_run:
+                return json.dumps(
+                    {"readings": document["readings"], "quality": document["quality"], "sources": document["sources"]},
+                    indent=2,
+                )
+            write_events(store.path, result["events"])
+            write_document(store.path, document)
+            return ""
+        return with_store(args, root, run, writes=not args.dry_run, message="measures: update readings")
+
+    if args.command == "status":
+        def run(store: Store) -> str:
+            lines, summary = status_report(store.path)
+            where = "this checkout" if store.local else f"{store.remote}/{store.branch}"
+            if args.json:
+                summary["store"] = where
+                return json.dumps(summary, indent=2)
+            return f"Read from {where}.\n" + "\n".join(lines)
+        return with_store(args, root, run, writes=False, message="")
+
+    if args.command == "validate":
+        outcome = {"errors": []}
+
+        def run(store: Store) -> str:
+            outcome["errors"] = validate_all(store.path)
+            for error in outcome["errors"]:
+                print(error, file=sys.stderr)
+            return "Valid." if not outcome["errors"] else f"{len(outcome['errors'])} problems."
+        with_store(args, root, run, writes=False, message="")
+        return 1 if outcome["errors"] else 0
+
+    if args.command == "record-deployment":
+        at = parse_time(args.at) if args.at else now_utc()
+        event = {
+            "id": f"deploy:{args.ref}", "type": "deployment.succeeded", "at": fmt_time(at),
+            "source": "recorded", "ref": args.ref, "sha": args.sha, "links": [],
+        }
+        return with_store(args, root, lambda store: (record(store.path, event), f"Recorded deployment {args.ref}.")[1],
+                          writes=True, message=f"measures: record deployment {args.ref}")
+
+    if args.command == "record-failure":
+        at = parse_time(args.at) if args.at else now_utc()
+        event = {
+            "id": f"failure:{args.kind}:{args.ref}", "type": "failure.attributed", "at": fmt_time(at),
+            "source": "recorded", "ref": args.ref, "kind": args.kind, "links": [args.deployment],
+        }
+        return with_store(args, root, lambda store: (record(store.path, event), f"Recorded {args.kind} {args.ref} against {args.deployment}.")[1],
+                          writes=True, message=f"measures: record {args.kind} {args.ref}")
+
+    if args.command == "publish":
+        return with_store(args, root, lambda store: publish_confluence(store.path, args.dry_run),
+                          writes=False, message="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

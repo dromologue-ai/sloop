@@ -26,7 +26,7 @@ releasing are weighted differently step by step, not owned one per step.
    └───────────────  the verdict is the next change  ───────────────┘
 ```
 
-## The six skills
+## The seven skills
 
 | Skill | What it does |
 |---|---|
@@ -36,6 +36,7 @@ releasing are weighted differently step by step, not owned one per step.
 | [sloop-specify](skills/sloop-specify/SKILL.md) | Declare intent, clarify what two readers could read two ways, and bind every criterion to a check |
 | [sloop-ship](skills/sloop-ship/SKILL.md) | Implement test first, validate, release instrumented, read the verdict, and draft the delta that opens the next Scope |
 | [sloop-practices](skills/sloop-practices/SKILL.md) | Choose which working practices a change runs: inferred at Scope, validated at Scaffold |
+| [sloop-measures](skills/sloop-measures/SKILL.md) | Measure how well the loop runs across many changes, cycle time and change failure rate first, computed from the team's own records into one shared file on the remote |
 
 Each step carries its working disciplines in its own text, so a step copied
 alone arrives with them. Scope reads before it asks and plays the hypothesis
@@ -52,7 +53,7 @@ to verdict, is in the
 ## Using it
 
 Each folder under `skills/` is a self-contained skill: a `SKILL.md` with a short
-front matter block, and its references. Copy the six folders into the skills
+front matter block, and its references. Copy the seven folders into the skills
 directory your agent reads, or point the agent at them, and say "run this
 change through the S Loop". Nothing here depends on one model, vendor or agent
 tool, and the skills read as plain documents for a team running the loop by
@@ -72,9 +73,24 @@ handover for each release, and `lessons.md`. Where each one lives is in
 [files.md](skills/sloop-method/references/files.md), and the phrases that run
 each step are in [commands.md](skills/sloop-method/references/commands.md).
 
+## Measures
+
+The six method skills govern one change; the measures skill reads the loop
+across many. It defines each measure once, in vendor-neutral terms, and a small
+script computes every figure from dated events read out of git, the deployment
+record, the work tracker and the incident record. The first adapter is Jira
+Cloud, and a Confluence page can be generated from the result. A repository
+has one set of measures, `measures/measures.json` and its monthly event files,
+kept on the remote's default branch: every person, agent and scheduled job
+fetches that copy and pushes updates straight back to it. A measurement never
+blocks a change. The definitions, and the acceptance criteria the script is
+tested against, are in
+[definitions.md](skills/sloop-measures/references/definitions.md); setting up
+is in [setup.md](skills/sloop-measures/references/setup.md).
+
 ## Version and source
 
-This is S Loop 2.1.0. Dromologue maintains the S Loop in its own source and
+This is S Loop 2.2.0. Dromologue maintains the S Loop in its own source and
 publishes each release here. The version is in each skill's front matter.
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 Every pull request needs the maintainer's approval before it merges.
@@ -93,3 +109,7 @@ Copyright 2026 dromologue.ai. Licensed under the
 (CC BY 4.0). You may share and adapt the material for any purpose, including
 commercially, provided you give appropriate credit, link to the licence and say
 whether you made changes.
+
+The one exception is the measures script and its tests, in
+`skills/sloop-measures/scripts/`, which are software and are licensed under the
+[MIT licence](skills/sloop-measures/scripts/LICENSE).

@@ -17,7 +17,7 @@ of order.
 **Competence.** The competence claimed, below, stated narrowly enough to be
 tested on an identified individual rather than claimed for a cohort.
 
-**Checked by.** The moves in the six skills and the gates beneath them. Teaching
+**Checked by.** The moves in the seven skills and the gates beneath them. Teaching
 that landed produces one hypothesis with a kill condition somebody would
 honour, one obligation set selected out of the constitution and confirmed by
 somebody who is not building, one harness seen to go red on a seeded violation
@@ -99,6 +99,12 @@ evidence before claims.
 **Choosing the practices.** O38, reading the signals a change presents, and
 choosing from them. O39, the practices no change may turn off. O40, validating a
 selection somebody else inferred. O41, adding a practice late, in the open.
+
+**Measuring the loop.** O42, defining a measure two readers read the same way.
+O43, figures computed from records, never typed. O44, keeping a measure out of
+the gate. O45, changing a definition without corrupting the history. O46,
+saying a measure cannot be read. O47, taking a reading into the next change to
+the way of working.
 
 ## The competence claimed
 

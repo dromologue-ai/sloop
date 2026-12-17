@@ -8,10 +8,10 @@ description: >
   through the loop, when choosing a ceremony tier or a specification style, when
   deciding how to number requirements, or when a delta is being drafted against
   the living specification. The four step files beside this one run the steps;
-  this one governs all four, and the course for all six is in PLAN.md here.
+  this one governs all four, and the course for all seven is in PLAN.md here.
 license: CC-BY-4.0
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
   kind: method
 ---
 
@@ -77,6 +77,8 @@ results.
   validate, release, take the verdict, close.
 - [`../sloop-practices/SKILL.md`](../sloop-practices/SKILL.md), inside steps 1
   and 2, choose the working practices the change runs.
+- [`../sloop-measures/SKILL.md`](../sloop-measures/SKILL.md), beside the loop,
+  measure how well it runs across many changes, from the team's own records.
 
 **The arrow out of Ship goes to Scope and never back to Scaffold.** The release
 settles the hypothesis the iteration was framed on, and the verdict is what the

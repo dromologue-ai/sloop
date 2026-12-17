@@ -1,0 +1,68 @@
+# The nightly measures job for GitHub Actions. Copy to .github/workflows/measures.yml
+# in the repository being measured, and set MEASURES_SCRIPT to where the skill sits.
+#
+# The script fetches the default branch, updates the one shared measures file in a
+# temporary worktree, and pushes it straight back with a commit starting
+# "measures:". It commits only when a reading or a source's state changed, and a
+# measurement never fails the job.
+#
+# Secrets (Settings, Secrets and variables, Actions): JIRA_BASE_URL, JIRA_EMAIL,
+# JIRA_API_TOKEN for a read-only service account; CONFLUENCE_* only if the page is
+# published. Secrets are not given to workflows run from forks, which is correct:
+# never switch this to pull_request_target.
+
+name: measures
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sloop-measures
+  cancel-in-progress: false
+
+env:
+  MEASURES_SCRIPT: .claude/skills/sloop-measures/scripts/measures.py
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the measures read the whole history
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Collect and update the shared measures
+        env:
+          JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: python3 "$MEASURES_SCRIPT" collect
+
+      - name: Report
+        run: python3 "$MEASURES_SCRIPT" status >> "$GITHUB_STEP_SUMMARY"
+
+      # Uncomment to publish the generated Confluence page after each collection.
+      # - name: Publish to Confluence
+      #   env:
+      #     CONFLUENCE_BASE_URL: ${{ secrets.CONFLUENCE_BASE_URL }}
+      #     CONFLUENCE_EMAIL: ${{ secrets.CONFLUENCE_EMAIL }}
+      #     CONFLUENCE_API_TOKEN: ${{ secrets.CONFLUENCE_API_TOKEN }}
+      #   run: python3 "$MEASURES_SCRIPT" publish
+
+# Where deployments are recorded as they happen (deployments.source "recorded"),
+# add this step to the end of the production deployment job, in the same
+# concurrency group, with contents: write and fetch-depth: 0:
+#
+#   - name: Record the deployment
+#     run: >
+#       python3 "$MEASURES_SCRIPT" record-deployment
+#       --ref "${{ github.run_id }}" --sha "${{ github.sha }}"

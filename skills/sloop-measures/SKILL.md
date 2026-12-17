@@ -1,0 +1,285 @@
+---
+name: sloop-measures
+description: >
+  Measuring how well the S Loop runs across many changes, from records the
+  team already keeps: cycle time and change failure rate first, with more
+  measures added as definitions. Every figure is computed by a script from
+  dated events read out of git, the deployment record, the work tracker and the
+  incident record, and is written to a JSON file in the repository that is
+  updated on a schedule. States six moves, each with its gate. Load when a team
+  asks how its delivery is going, when the measures are being set up in a
+  repository, when the measures file is stale, failing or missing, when a
+  measure is being defined or redefined, or when a reading is being taken into
+  the next Scope of the way of working. The loop as a whole is in the method
+  skill beside this one.
+license: CC-BY-4.0
+metadata:
+  version: "2.2.0"
+  kind: measure
+---
+
+# Measures: how well the loop runs, read from the team's own records
+
+Runs beside the four steps rather than inside one of them. The loop as a whole,
+and the change model a reading feeds, are in
+[`../sloop-method/SKILL.md`](../sloop-method/SKILL.md). Ship's release record,
+which this skill reads as a deployment, is in
+[`../sloop-ship/SKILL.md`](../sloop-ship/SKILL.md).
+
+## Purpose
+
+Ship reads a verdict on one change: whether the hypothesis it tested was right.
+That says nothing about whether the loop itself is running well, which only
+shows across many changes. This skill measures that: how long work takes to
+reach the people it is for, and how often what reaches them fails.
+
+Its unit is one measure, defined once and read every period. It does not judge
+a change, a release or a person.
+
+The outcome is that every measure the team reads has a written definition, so
+two people reading it mean the same thing. Every figure is computed from dated
+records and can be reproduced by anybody with the repository. No measure stops
+a change. A definition can change without corrupting the history read under the
+old one. A measure with too little evidence says so rather than printing a
+number. And each reading is taken into the next change to the way of working,
+rather than read and filed.
+
+## How to invoke
+
+**Say:** "Take the measures." Other ways of asking: "measures status", "how is
+our cycle time?", "initialise the measures", "define a measure", "why did the
+change failure rate move?". It runs the status check without being asked
+whenever it loads in a repository.
+
+**It needs:** a git repository with its full history, and a record of
+production deployments: release tags, a deployment step that records each one,
+or Ship's release handovers. Cycle time also needs a work tracker; the first
+adapter is Jira Cloud. Change failure rate also needs a record of failures:
+reverts, hotfixes, recorded rollbacks or incidents.
+
+**It produces:** `measures/measures.json`, the readings, with the definitions
+they were read under, the state of each source and the quality of the data;
+and `measures/events/`, the dated events behind every reading, one file a
+month. Optionally, a generated Confluence page for readers who do not read
+repositories.
+
+**One shared file, on the remote.** A repository has one set of measures, kept
+on the remote's default branch, and every person, agent session and scheduled
+job reads and updates that copy. The script fetches it into a temporary
+worktree, so nobody's working tree is touched, and pushes each update straight
+back, retrying from the newer copy when somebody else got there first. Nobody
+keeps a private set of measures that disagrees with everybody else's. How it
+works, and what to do where the branch is protected, is in
+[`references/setup.md`](references/setup.md).
+
+**Where things are kept.** `measures/config.json` holds which sources the
+repository uses. The definitions are in
+[`references/definitions.md`](references/definitions.md), with the acceptance
+criteria the script is tested against. The file's shape is
+[`references/measures.schema.json`](references/measures.schema.json). Setting
+up, secrets and the scheduled job are in [`references/setup.md`](references/setup.md).
+The script is [`scripts/measures.py`](scripts/measures.py), Python 3.10 or later
+with nothing to install, under the MIT licence in
+[`scripts/LICENSE`](scripts/LICENSE).
+
+**The script computes and the agent explains.** An agent running this skill
+sets the measures up, runs the script, reads the file and explains what moved
+and why. It never computes or edits a figure itself: a number nobody can
+reproduce is not evidence. The same holds for a team running the skill by hand,
+which takes the measures from the worked calculations in the definitions.
+
+## Principles
+
+**1. A figure nobody can reproduce is not evidence.** A cycle time typed into a
+slide, or worked out by an agent in a conversation, cannot be checked, and a
+measure that cannot be checked will be argued with rather than acted on. Every
+figure is computed from dated events by code anybody can run, and cites the
+records behind it.
+
+**2. A measurement never blocks.** Ship's third principle, carried here whole.
+A measure reports on the loop across many changes; a gate decides one change.
+A measure turned into a gate is gamed within a quarter, and the gate it became
+stops meaning anything.
+
+**3. A definition is a contract with everybody who reads the measure.** "Cycle
+time" means at least three different clocks in common use. Unless the start, the
+stop, the population and the exclusions are written down, two readers of the
+same number are reading two different things, and a change of definition shows
+up as a change in the team.
+
+**4. Too little evidence is a finding, not a zero.** A month with two
+deployments has no meaningful failure rate, and a source that failed to answer
+has not reported a good month. Saying "cannot be read" is more useful than a
+precise number built on nothing.
+
+**5. Measures describe a team's system, never its people.** Delivery measures
+used to rank people or teams are bent to the ranking: work is split, relabelled
+or held back to move the number. The records hold keys, timestamps and counts,
+never names, and every reading is compared with the team's own history, never
+with a tier.
+
+**6. The tool is an adapter, not the definition.** Trackers, deployment
+platforms and their interfaces change; the meaning of a measure should not. A
+definition names events, and an adapter says how one tool's records become
+those events.
+
+## Practices
+
+*Six moves of measuring the loop. Each is either made or it is not, and the
+gate beneath it decides which. They are identified `S-measures-NN`.*
+
+**S-measures-01. Every measure in use has a written, versioned definition
+naming its start and stop events or its numerator and denominator, its
+population and its exclusions.**
+- *Gate:* each measure in the measures file has a definition with an
+  identifier and a version, and that definition states what starts and stops
+  the clock or what is counted over what, which records are in, and which are
+  left out.
+- *Read off:* the `definitions` block of `measures/measures.json` and
+  [`references/definitions.md`](references/definitions.md).
+- *Rests on:* principles 3 and 6.
+- If two people read this number, would they say the same thing about what it
+  counts?
+- What does this measure leave out, and who decided?
+
+**S-measures-02. Every figure is computed from recorded events, never typed
+in, and cites the records behind it.**
+- *Gate:* every reading in the measures file was written by the script, carries
+  the number of records it was read from, and names the event file behind it;
+  no reading was edited by hand.
+- *Read off:* the measures file, its history in version control, and the event
+  files.
+- *Rests on:* principle 1.
+- Could somebody else, with only the repository, get this number?
+- Which events is this figure made of?
+
+**S-measures-03. A measure reports and blocks nothing.**
+- *Gate:* no build, release or merge is stopped by a measure's value, and the
+  script's collection and status commands succeed whatever the readings are;
+  only an invalid measures file fails its own validation.
+- *Read off:* the pipeline configuration and the release record.
+- *Rests on:* principle 2.
+- Is any release waiting on this number?
+- Who would be tempted to move this number rather than the work?
+
+**S-measures-04. A change of definition raises that definition's version and
+recomputes the history under it; two definitions are never spliced into one
+series.**
+- *Gate:* every reading carries the version of the definition it was read
+  under, a changed definition carries a raised version and the date of the
+  change, and readings under different versions are never compared as one
+  series.
+- *Read off:* the `definition_version` of each reading, and the definitions
+  reference.
+- *Rests on:* principle 3.
+- Did the team change, or did the definition?
+- Was the history recomputed, or only the new months read the new way?
+
+**S-measures-05. A measure with less evidence than its stated minimum, or a
+source older than its stated maximum age, reports that it cannot be read rather
+than reporting a number.**
+- *Gate:* each definition states its minimum evidence and maximum age, and any
+  reading below the minimum is marked `insufficient_evidence` and any reading
+  from a stale or failed source is marked `stale` or `source_failed`, with no
+  value presented as current.
+- *Read off:* the `status` of each reading, the `sources` block and the
+  `quality` block.
+- *Rests on:* principle 4.
+- How many records is this figure made of?
+- When did each source last answer?
+
+**S-measures-06. Each measure names the moves whose lapse it would show, and
+its reading is taken into the next Scope of the way of working.**
+- *Gate:* each definition lists the moves it is evidence for, and a reading
+  that moved against the team's own baseline is cited in a Scope artefact for a
+  change to the way of working, or in the answer to Scaffold's question about
+  lapsed practices (S-scaffold-07), within the next period.
+- *Read off:* the definitions' `proves` lists, and the Scope artefacts of
+  changes to the method.
+- *Rests on:* principles 2 and 5.
+- Which practice would explain this movement if it had lapsed?
+- Where was this reading used, and what changed because of it?
+
+## The status check
+
+Whenever this skill loads in a repository it runs
+`python3 <skill>/scripts/measures.py status`, which fetches the shared file
+from the remote, and reports, in plain language:
+which measures are current, which cannot be read and why, which sources failed
+on the last run, when each last answered, and what share of deployments could
+not be joined to work items. Where there is no measures file it offers to
+initialise one. The status check reads the remote's copy and never writes, so any
+session can run it.
+
+## Initialising
+
+"Initialise the measures" reads the repository before asking anything, as Scope
+does (S-scope-05). It finds the default branch, the release tag pattern, any
+deployment workflow and any release handovers, and reads recent commit messages
+for work item keys to propose the tracker's project keys. It asks only what it
+could not find, then runs `measures.py init` with those answers, which writes
+`measures/config.json` for the team to commit through its usual review, adds
+the scheduled job from [`references/workflow-example.yml`](references/workflow-example.yml),
+and runs `measures.py collect --dry-run` so the team sees the first readings
+and the data-quality figures before anything is committed. The steps, and how
+the secrets are kept, are in [`references/setup.md`](references/setup.md).
+
+## When the measures are updated
+
+Every update goes to the one shared file on the remote. A scheduled job
+collects nightly and pushes only when a reading or a source's state has
+changed. A step after each production
+deployment records it the moment it finishes, where the repository records
+deployments that way. Ship's release handover becomes a deployment event when
+it carries its release line. And "take the measures" collects on demand and
+shows the result with `--dry-run`, pushing to the shared file only when the
+person asks. Every update is a commit starting `measures:`, and the scheduled
+job and the deployment step share one concurrency group so they never race.
+
+*Tier note:* Lean, the status check and the nightly job are enough, and a
+reading is taken into Scope only when it moves. Guided, the definitions are
+read through with the team before the first reading is shown, and every reading
+is walked through at the period's close.
+
+## Lessons from earlier runs
+
+**Lessons.** Every failure a run of this skill meets is a lesson: a check that refused the work, a correction from a person, a direction that overrode the skill, or a defect in what it produced. The team keeps them in `lessons.md` beside the plan, one failure and the rule it teaches a row, written by the person who met it and read at the start of every run. Each rule in force is followed until a later lesson retires it.
+
+## Training
+
+The course is one course for the whole loop, in `PLAN.md` beside
+[`../sloop-method/SKILL.md`](../sloop-method/SKILL.md).
+
+| Move | Objective where it is not made |
+|---|---|
+| S-measures-01 | O42. Defining a measure two readers read the same way |
+| S-measures-02 | O43. Figures computed from records, never typed |
+| S-measures-03 | O44. Keeping a measure out of the gate |
+| S-measures-04 | O45. Changing a definition without corrupting the history |
+| S-measures-05 | O46. Saying a measure cannot be read |
+| S-measures-06 | O47. Taking a reading into the next change to the way of working |
+
+## Proof
+
+| Purpose clause | Made true by |
+|---|---|
+| every measure the team reads has a written definition, so two people reading it mean the same thing | S-measures-01 |
+| every figure is computed from dated records and can be reproduced by anybody with the repository | S-measures-02 |
+| no measure stops a change | S-measures-03 |
+| a definition can change without corrupting the history read under the old one | S-measures-04 |
+| a measure with too little evidence says so rather than printing a number | S-measures-05 |
+| each reading is taken into the next change to the way of working, rather than read and filed | S-measures-06 |
+
+## References
+
+[`references/definitions.md`](references/definitions.md), each measure's
+definition, its worked calculation by hand, and the acceptance criteria the
+script is tested against.
+[`references/measures.schema.json`](references/measures.schema.json), the shape
+of the measures file.
+[`references/setup.md`](references/setup.md), installing the skill, the
+configuration, the secrets, the scheduled job and the Confluence page.
+[`references/config-example.json`](references/config-example.json), a complete
+configuration.
+[`references/workflow-example.yml`](references/workflow-example.yml), the
+scheduled job for GitHub Actions.

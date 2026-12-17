@@ -27,3 +27,7 @@ in this bundle installs commands, so the phrase does the same work everywhere.
 | checklist | Ship | unit tests for the requirements, not for the code |
 | ship it | Ship | release, record the verdict, draft the delta that opens the next Scope |
 | status | report | coverage, tier, constitution alignment, and which step you are in |
+| initialise the measures | measures | read the repository, write the measures configuration, add the nightly job and show the first readings |
+| take the measures | measures | collect from every source and show the readings; save them to the shared file on the remote when asked |
+| measures status | measures | report the shared measures file: what is current, what cannot be read and why |
+| define a measure | measures | write or change a definition, raise its version, and recompute the history under it |

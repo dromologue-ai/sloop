@@ -1,0 +1,24 @@
+{
+  "config_version": "1.0.0",
+  "deployments": {
+    "source": "tags",
+    "tag_pattern": "v*",
+    "handover_glob": "docs/handovers/*.md",
+    "environment": "production"
+  },
+  "work_items": {
+    "source": "jira",
+    "project_keys": ["PAY", "OPS"],
+    "exclude_issue_types": ["Epic"],
+    "lookback_days": 365
+  },
+  "failures": {
+    "sources": ["reverts", "hotfixes", "recorded"],
+    "hotfix_pattern": "(?i)^hotfix\\b",
+    "attribution_window_days": 7,
+    "incident_jql": "project = OPS AND issuetype = Incident"
+  },
+  "windows_days": [30, 90],
+  "confluence": { "page_id": "123456789" },
+  "store": { "branch": "" }
+}

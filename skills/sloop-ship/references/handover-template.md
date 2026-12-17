@@ -5,6 +5,13 @@ the plan. Identify the change, release or version, date and deployed artefact
 or deployment evidence. Record the agreed signal, its collection location and
 the evidence used to read the outcome.
 
+Where the measures read deployments from the release handovers, put this line
+in the record, filled in, so the release is counted as a production deployment:
+
+```markdown
+<!-- sloop-release: {"release": "<version>", "at": "<ISO 8601 time, UTC>", "sha": "<commit deployed>", "environment": "production"} -->
+```
+
 Record the dated outcome and its evidence here: what the release settled, and
 what it changes about the next change. Do not invent an outcome where the identified signal supplies no evidence.
 

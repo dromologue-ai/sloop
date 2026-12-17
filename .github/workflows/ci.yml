@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  measures:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Test the measures script
+        run: python3 -m unittest discover -s skills/sloop-measures/scripts/tests -v
+      - name: Check the JSON references parse
+        run: |
+          python3 -m json.tool skills/sloop-measures/references/measures.schema.json > /dev/null
+          python3 -m json.tool skills/sloop-measures/references/config-example.json > /dev/null
+      - name: Check every SPEC marker names a written criterion
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          base = pathlib.Path("skills/sloop-measures")
+          written = set(re.findall(r"\*\*(AC-[A-Z]+-\d+)\.\*\*", (base / "references/definitions.md").read_text()))
+          marked = set(re.findall(r"AC-[A-Z]+-\d+", "".join(re.findall(r"# SPEC: (.*)", (base / "scripts/tests/test_measures.py").read_text()))))
+          unbound = sorted(written - marked)
+          unknown = sorted(marked - written)
+          print("criteria:", len(written), "bound:", len(marked & written))
+          if unbound or unknown:
+              raise SystemExit(f"unbound: {unbound}; unknown: {unknown}")
+          PY

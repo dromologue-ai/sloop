@@ -31,6 +31,13 @@ C-area-NNN` in Style B, and `// OBLIGATION: OB-NN` on every check enforcing a
 selected obligation. `tests/traceability.<ext>` is the enforced coverage check
 stood up in Scaffold.
 
+**The measures**, `measures/measures.json`, with one event file a month in
+`measures/events/` and the team's choice of sources in `measures/config.json`.
+Written only by the measures script, never by hand, and kept once, on the
+remote's default branch: every reader and writer fetches that copy and pushes
+updates back to it. The shape is in the measures skill's
+`references/measures.schema.json`.
+
 **Detecting the framework.** `package.json` gives Jest, Vitest or Mocha;
 `pytest.ini` or `pyproject.toml` gives pytest; `go.mod` gives Go testing;
 `Cargo.toml` gives Rust. Ask where none of them is present.
