@@ -13,7 +13,7 @@ in [setup.md](setup.md).
 
 | Event | What it records | Where it comes from |
 |---|---|---|
-| `work_item.started` | The first time a work item entered an in-progress state | The work tracker's status history, read by status category |
+| `work_item.started` | The first time a work item entered an in-progress state | The work tracker: Jira's status history, read by status category, or a GitHub issue's timeline |
 | `work_item.done` | The last time a work item entered a done state, where it is still done | The same |
 | `change.committed` | A commit, timed when it was written, linked to the first deployment that shipped it | Git, between one deployment and the one before it |
 | `deployment.succeeded` | A production deployment, with the work item keys in the commits it shipped | Release tags, a recorded deployment step, or Ship's release handover |
@@ -59,9 +59,12 @@ description, and the schema refuses one.
 **Version 1.0.0, 2026-12-17.** The elapsed time from a work item first entering
 an in-progress state to the first production deployment that carries it.
 
-- **Start:** the first `work_item.started`. The in-progress state is read by
-  status category, not status name, so a custom workflow needs no mapping. The
-  clock does not restart when an item is reopened.
+- **Start:** the first `work_item.started`. In Jira the in-progress state is
+  read by status category, not status name, so a custom workflow needs no
+  mapping. In GitHub Issues, whose Project Status field keeps no history the
+  API can read, it is the earliest of an in-progress label being added, a pull
+  request being linked, and the first commit on a branch named for the issue.
+  The clock does not restart when an item is reopened.
 - **Stop:** the first `deployment.succeeded` at or after the start whose links
   include the item's key. "Done" in the tracker is not the stop: done is not in
   production.
@@ -488,6 +491,21 @@ compares a team with its own history and never prints a tier.
 
 ## The sources and the file
 
+- **AC-GH-01.** Given a GitHub issue with a branch named for it, a linked pull
+  request and an in-progress label, it started at the earliest of the three,
+  its start carries the pull request's number, it was done at its last close as
+  completed, and an issue closed as not planned is never done. No title or body
+  reaches an event.
+- **AC-GH-02.** Given a deployment whose commit names only the pull request
+  number, as a squash merge does, the issue linked to that pull request is
+  carried by it, and a reference to another repository is not read.
+- **AC-GH-03.** Given an issue labelled `incident`, it is an incident opened
+  when the issue was opened, resolved when it was closed, and linked to the
+  issues its body names.
+- **AC-GH-04.** The work tracker is chosen apart from where the code and checks
+  live: Jira keys are read for a Jira tracker and GitHub numbers for GitHub
+  Issues, from the same commit, and a repository on GitHub can keep its stories
+  in Jira.
 - **AC-SRC-01.** Given a work item source that refuses its credentials, the
   source is recorded as `auth_failed`, its last cursor is kept, and every
   reading that needs it has status `source_failed` and no value.

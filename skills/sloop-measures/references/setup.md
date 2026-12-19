@@ -145,6 +145,37 @@ nothing more, and give it an API token. Atlassian's API tokens carry an expiry
 date: when one lapses the source is recorded as `auth_failed` and the readings
 that need it say `source_failed`, never a quiet zero, so plan the rotation.
 
+## Work items: GitHub Issues
+
+Where the stories are kept in GitHub Issues, set `work_items.source` to
+`github`, or run `init --work-items github`. The code host and the work tracker
+are chosen apart: a repository on GitHub can keep its stories in Jira, and a
+repository elsewhere can keep them in GitHub Issues by setting
+`work_items.repository` to the `owner/name` that holds them.
+
+A GitHub Project's Status field keeps no history the API can read, so the
+adapter reads each issue's timeline instead:
+
+- **Started** is the earliest of three moments: a label in
+  `work_items.started_labels` (by default `in progress`) being added, a pull
+  request being linked to the issue, and the first commit on a branch named for
+  it, such as `12-fix-export` or `feature/issue-12`. A Project workflow that
+  adds the label when a card moves to In Progress makes the board the signal.
+- **Done** is the last time the issue was closed as completed, while it is
+  still closed that way. Reopening does not restart the clock, and an issue
+  closed as not planned is never done.
+- **Incidents** are issues carrying `failures.incident_label` (by default
+  `incident`), opened and resolved when the issue was, and linked to the issues
+  their body names. Only the numbers are kept.
+
+Commits name an issue as `#12` or `owner/name#12`. A squash merge titled with
+its pull request's number, `(#40)`, carries the issues that pull request is
+linked to. The adapter needs a token that can read issues: in GitHub Actions,
+the job's own `GITHUB_TOKEN` with `issues: read`, as in
+[workflow-example.yml](workflow-example.yml). Each run asks only for issues
+updated since the last run, and the readings say `source_failed` if the token
+cannot read them.
+
 ## Failures
 
 Reverts and hotfixes are read from git with no configuration. A rollback or an
@@ -152,6 +183,8 @@ incident with no tracker record is recorded with
 `measures.py record-failure --deployment <ref> --kind rollback --ref <id>`. To
 read incidents from Jira, set `failures.incident_jql`; an incident is
 attributed through its issue links to the work items a deployment shipped.
+Where stories are kept in GitHub Issues, an issue labelled `incident` is an
+incident, attributed through the issues its body names.
 
 ## Commits and lead time
 
@@ -233,7 +266,7 @@ files or the logs. The script reads them from the environment:
 |---|---|
 | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | reading work items and incidents |
 | `CONFLUENCE_BASE_URL`, `CONFLUENCE_EMAIL`, `CONFLUENCE_API_TOKEN` | publishing the page, with write access to that page only |
-| `GITHUB_TOKEN` | reading check results, with read access to checks and statuses |
+| `GITHUB_TOKEN` | reading check results and GitHub issues, with read access to checks, statuses and issues |
 
 In CI they come from the platform's secret store. On a developer machine they
 come from the operating system's keychain or a git-ignored `.env` loaded by the

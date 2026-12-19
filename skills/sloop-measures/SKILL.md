@@ -17,7 +17,7 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.4.0"
+  version: "2.5.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.1.0"
@@ -36,7 +36,7 @@ which this skill reads as a deployment, is in
 
 | Measure | Reads | Needs |
 |---|---|---|
-| Cycle time | days from work started to production | git, deployments, a work tracker |
+| Cycle time | days from work started to production | git, deployments, a work tracker: Jira or GitHub Issues, whatever hosts the code |
 | Time to version | hours from commit to a released version | git and a version signal: tags, the build pipeline or handovers |
 | Change lead time | hours from commit to production with full CI passed | git and deployments; check results where known |
 | Time to customer | hours from commit to a release to customers | git and a customer release signal: tags, the release pipeline or handovers |
@@ -94,8 +94,9 @@ whenever it loads in a repository.
 
 **It needs:** a git repository with its full history, and a record of
 production deployments: release tags, a deployment step that records each one,
-or Ship's release handovers. Cycle time also needs a work tracker; the first
-adapter is Jira Cloud. Change failure rate and recovery time also need a record
+or Ship's release handovers. Cycle time also needs a work tracker: Jira Cloud or
+GitHub Issues, chosen apart from where the code and checks live, so a GitHub
+repository can keep its stories in Jira. Change failure rate and recovery time also need a record
 of failures: reverts, hotfixes, recorded rollbacks or incidents. Releases
 shipped past a failed check needs the CI platform's check results; the first
 adapter is GitHub. Obligations discharged needs the release handovers'

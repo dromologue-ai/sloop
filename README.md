@@ -116,9 +116,13 @@ The first command changes nothing and says what the second will do. Neither
 commits or pushes: review and merge the files it writes as you would any
 change. Once merged, the nightly job keeps one shared measures file,
 `measures/measures.json`, on the default branch, and every person, agent and
-job reads and updates that copy. Jira Cloud is the first work tracker adapter,
-GitHub the first source of check results, and a Confluence page can be
-generated from the readings.
+job reads and updates that copy.
+
+No adapter assumes the others' platform. Stories can be read from Jira Cloud
+or GitHub Issues, chosen apart from where the code is hosted, so a GitHub
+repository can keep its stories in Jira; check results come from GitHub, and a
+Confluence page can be generated from the readings. The installer asks where
+the stories are kept.
 
 The definitions, and the acceptance criteria the script is tested against, are
 in [definitions.md](skills/sloop-measures/references/definitions.md); the full
@@ -193,7 +197,7 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 2.4.0. Dromologue maintains the S Loop in its own source and
+This is S Loop 2.5.0. Dromologue maintains the S Loop in its own source and
 publishes each release here. The version is in each skill's front matter.
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 Every pull request needs the maintainer's approval before it merges.

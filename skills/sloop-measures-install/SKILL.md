@@ -11,7 +11,7 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.1.0"
@@ -52,13 +52,17 @@ team's usual review.
 
    For each, the answer is a tag pattern, "the pipeline will record it", "the
    handovers", or "we don't mark that"; offer the tag families the plan found.
-   Then ask whether the work item keys the plan names (for example `SHOP`) are
-   Jira projects the team wants read for cycle time. Do not ask about anything
-   the plan already shows.
+   Then ask where the team keeps its stories, which is a separate question
+   from where the code is hosted: Jira (and which project keys, offering any
+   the plan found, such as `SHOP`), GitHub Issues (in this repository or
+   another), or nowhere. A repository on GitHub may well keep its stories in
+   Jira. Do not ask about anything the plan already shows.
 3. **Install.** Run the same command without `--plan`, adding any answers as
    flags: `--version-source tags --version-tag-pattern 'v*'`,
    `--customer-source recorded`, `--tag-pattern 'deploy-*'` for production,
-   `--jira-project SHOP`, `--deployments recorded`, `--handover-glob`,
+   `--work-items jira --jira-project SHOP` or `--work-items github`
+   (with `--work-items-repository owner/name` if the issues live elsewhere),
+   `--deployments recorded`, `--handover-glob`,
    `--checks none` or `--ci none`. Where a stop point is recorded, show the
    team the `measures.py record-release` step to add to that pipeline, from
    the measures skill's `references/workflow-example.yml`. Pass `--skills-dir` only
@@ -129,6 +133,11 @@ and exits with status 1.
 writes each stop point's signal (version, production and customer) into the
 configuration as given, and refuses a tag source for a stop point with no tag
 pattern.
+
+**AC-INST-08.** The installer chooses the work tracker apart from the code
+host: it points out GitHub issue numbers in the commits, writes GitHub Issues
+or Jira as the team says while keeping GitHub as the source of check results,
+and refuses Jira with no project key.
 
 ## References
 
