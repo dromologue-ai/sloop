@@ -36,7 +36,7 @@ which this skill reads as a deployment, is in
 
 | Measure | Reads | Needs |
 |---|---|---|
-| Cycle time | days from work started to production | git, deployments, a work tracker: Jira or GitHub Issues, whatever hosts the code |
+| Cycle time | days from work started to production | git, deployments, a work tracker, Jira or GitHub Issues, chosen apart from where the code is hosted |
 | Time to version | hours from commit to a released version | git and a version signal: tags, the build pipeline or handovers |
 | Change lead time | hours from commit to production with full CI passed | git and deployments; check results where known |
 | Time to customer | hours from commit to a release to customers | git and a customer release signal: tags, the release pipeline or handovers |
