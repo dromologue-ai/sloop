@@ -534,7 +534,8 @@ compares a team with its own history and never prints a tier.
   hotfixes from the default branch.
 - **AC-LOOP-01.** Each step recorded with `record-step` is kept in the
   repository's measures store whatever order it is recorded in, a fix keeps
-  the finding it answers, and `status` reports the run's steps, its fixes and
+  the finding it answers, two fixes recorded at the same time for different
+  findings are both kept, and `status` reports the run's steps, its fixes and
   whether its verdict closed it.
 - **AC-LOOP-02.** A step outside the loop's eight, a change identifier with
   spaces, or a step event carrying free text is refused.

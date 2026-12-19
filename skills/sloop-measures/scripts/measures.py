@@ -40,7 +40,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.5.0"
+GENERATOR_VERSION = "0.5.1"
 SCHEMA_VERSION = "1.3.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
@@ -1830,14 +1830,17 @@ def step_event(change: str, step: str, at: datetime, sha: str = "", links: list[
     """One step of an S Loop run. A run is read back as every step recorded
     against its change, in time order; a fix is a step of its own, linked to
     the finding or failed check it answers."""
+    linked = sorted(set(links or []))
+    # Two fixes made in one commit share a time; the findings they answer keep them apart.
+    ident = f"step:{change}:{step}:{fmt_time(at)}" + (":" + "+".join(linked) if linked else "")
     event = {
-        "id": f"step:{change}:{step}:{fmt_time(at)}",
+        "id": ident,
         "type": "loop.step",
         "at": fmt_time(at),
         "source": "recorded",
         "ref": change,
         "kind": step,
-        "links": sorted(set(links or [])),
+        "links": linked,
     }
     if sha:
         event["sha"] = sha
