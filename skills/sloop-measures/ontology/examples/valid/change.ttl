@@ -1,0 +1,59 @@
+# One made-up change run through the loop, from its hypothesis to the release
+# whose verdict opens the next change. Every rule is met.
+@prefix sloop: <https://dromologue.ai/ns/sloop#> .
+@prefix arc: <https://dromologue.ai/ns/archetypes#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <https://example.org/records/> .
+
+ex:change-export a sloop:Change ;
+    sloop:hypothesis "Treasurers who can export the month's payments will stop rekeying them into the ledger." ;
+    sloop:killCondition "Fewer than one treasurer in five uses the export in its first month." ;
+    sloop:tier sloop:Standard ;
+    sloop:specificationStyle sloop:StyleA ;
+    sloop:inStep sloop:Ship ;
+    arc:startsAt "2026-11-02T09:00:00Z"^^xsd:dateTime ;
+    sloop:proposedBy ex:pod-payments ;
+    sloop:confirmedBy ex:risk-owner ;
+    sloop:runsPractice sloop:EvidenceBeforeClaims , sloop:TestFirst , sloop:RootCauseBeforeTheFix ,
+        sloop:IndependentReview , sloop:VerticalSlices .
+
+ex:pod-payments a sloop:Proposer .
+ex:risk-owner a sloop:Confirmer .
+ex:second-reviewer a sloop:Reviewer .
+
+ex:ob-02 a sloop:Obligation ; sloop:obligationId "OB-02" ; arc:typeName "obligation" .
+ex:ob-05 a sloop:Obligation ; sloop:obligationId "OB-05" ; arc:typeName "obligation" .
+
+ex:decision-ob-02 a sloop:ObligationDecision ;
+    sloop:forChange ex:change-export ; sloop:aboutObligation ex:ob-02 ; sloop:decision sloop:Selected .
+ex:decision-ob-05 a sloop:ObligationDecision ;
+    sloop:forChange ex:change-export ; sloop:aboutObligation ex:ob-05 ; sloop:decision sloop:Excluded ;
+    sloop:acceptedBy ex:risk-owner .
+
+ex:ac-pay-03 a sloop:Criterion ;
+    sloop:criterionId "AC-PAY-03" ; arc:name "AC-PAY-03" ; sloop:criterionOf ex:change-export ; sloop:boundTo ex:test-export-csv .
+
+ex:test-export-csv a sloop:Check ;
+    sloop:marker "SPEC: AC-PAY-03" ; sloop:seenRed true ; arc:name "the export writes one row per payment" .
+ex:policy-no-card-numbers a sloop:Check ;
+    sloop:marker "OBLIGATION: OB-02" ; arc:name "no card numbers in an export" ; sloop:seenRed true ; sloop:enforces ex:ob-02 .
+
+ex:spec a sloop:Artefact ; sloop:artefactKind sloop:SpecificationFile ; sloop:path "SPEC.md" ; arc:name "SPEC.md" ;
+    sloop:producedIn ex:change-export .
+
+ex:release-2026-12-1 a sloop:ReleaseRecord ;
+    sloop:ofChange ex:change-export ;
+    arc:at "2026-12-01T14:30:00Z"^^xsd:dateTime ;
+    sloop:reviewedBy ex:second-reviewer ;
+    sloop:verdict sloop:Supported ;
+    sloop:opens ex:change-export-filters .
+
+ex:change-export-filters a sloop:Change ;
+    sloop:hypothesis "Treasurers want the export filtered by fund before they import it." ;
+    sloop:killCondition "Nobody sets a filter in the first two weeks." ;
+    sloop:tier sloop:Lean ;
+    sloop:specificationStyle sloop:StyleA ;
+    sloop:inStep sloop:Scope ;
+    arc:startsAt "2026-12-03T09:00:00Z"^^xsd:dateTime ;
+    sloop:proposedBy ex:pod-payments ;
+    sloop:informedBy ex:release-2026-12-1 .

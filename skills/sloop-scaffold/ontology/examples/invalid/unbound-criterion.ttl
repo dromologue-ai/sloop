@@ -1,0 +1,8 @@
+# Planted fault: an acceptance criterion that no check confirms.
+@prefix sloop: <https://dromologue.ai/ns/sloop#> .
+@prefix so: <https://skill-ontology.ai/ns#> .
+@prefix ex: <https://example.org/records/> .
+
+ex:it so:breaks sloop:CriterionRule .
+
+ex:it a sloop:Criterion ; sloop:criterionId "AC-PAY-09" .

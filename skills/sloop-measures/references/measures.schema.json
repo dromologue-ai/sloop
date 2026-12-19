@@ -31,7 +31,9 @@
         "deployments": { "type": "integer", "minimum": 0 },
         "deployments_without_work_items": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
         "work_items_without_start": { "type": ["integer", "null"], "minimum": 0 },
-        "failures_attributed": { "type": "integer", "minimum": 0 }
+        "failures_attributed": { "type": "integer", "minimum": 0 },
+        "failures_unrecovered": { "type": "integer", "minimum": 0 },
+        "deployments_without_check_result": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
       }
     }
   },
@@ -43,7 +45,7 @@
       "additionalProperties": false,
       "required": ["id", "adapter", "status", "last_sync"],
       "properties": {
-        "id": { "type": "string", "enum": ["deployments", "work_items"] },
+        "id": { "type": "string", "enum": ["deployments", "work_items", "checks"] },
         "adapter": { "type": "string" },
         "status": { "type": "string", "enum": ["ok", "failed", "auth_failed", "not_configured"] },
         "last_sync": { "$ref": "#/$defs/time" },
@@ -113,13 +115,17 @@
         "id": { "type": "string" },
         "type": {
           "type": "string",
-          "enum": ["work_item.started", "work_item.done", "deployment.succeeded", "failure.attributed", "incident.opened"]
+          "enum": [
+            "work_item.started", "work_item.done", "deployment.succeeded", "deployment.unplanned",
+            "deployment.checked", "change.committed", "failure.attributed", "failure.recovered",
+            "incident.opened", "incident.resolved", "obligation.discharged", "obligation.outstanding"
+          ]
         },
         "at": { "$ref": "#/$defs/time" },
-        "source": { "type": "string", "enum": ["tags", "handovers", "recorded", "jira", "derived"] },
+        "source": { "type": "string", "enum": ["tags", "handovers", "recorded", "jira", "github", "derived"] },
         "ref": { "type": "string", "pattern": "^[A-Za-z0-9._/:@+-]+$" },
         "sha": { "type": "string", "pattern": "^[0-9a-f]{0,40}$" },
-        "kind": { "type": "string", "enum": ["revert", "hotfix", "rollback", "incident"] },
+        "kind": { "type": "string", "enum": ["revert", "hotfix", "rollback", "incident", "passed", "failed"] },
         "links": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._/:@+-]+$" } }
       }
     }

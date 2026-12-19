@@ -1,0 +1,13 @@
+# Planted fault: a change whose practice selection leaves test first out of the spine.
+@prefix sloop: <https://dromologue.ai/ns/sloop#> .
+@prefix so: <https://skill-ontology.ai/ns#> .
+@prefix ex: <https://example.org/records/> .
+
+ex:it so:breaks sloop:SpineIsOnRule .
+
+ex:it a sloop:Change ;
+    sloop:hypothesis "Members will renew online if reminded a week before." ;
+    sloop:killCondition "Online renewals do not rise within a month." ;
+    sloop:specificationStyle sloop:StyleA ;
+    sloop:tier sloop:Lean ;
+    sloop:runsPractice sloop:EvidenceBeforeClaims , sloop:RootCauseBeforeTheFix , sloop:IndependentReview .

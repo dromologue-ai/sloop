@@ -1,0 +1,13 @@
+# Planted fault: an applying obligation left out of the selected set with nobody named as accepting it.
+@prefix sloop: <https://dromologue.ai/ns/sloop#> .
+@prefix so: <https://skill-ontology.ai/ns#> .
+@prefix ex: <https://example.org/records/> .
+
+ex:it so:breaks sloop:ExclusionAcceptedRule .
+
+ex:it a sloop:ObligationDecision ;
+    sloop:forChange ex:change ; sloop:aboutObligation ex:ob ; sloop:decision sloop:Excluded .
+ex:change a sloop:Change ;
+    sloop:hypothesis "Members will renew online if reminded." ; sloop:killCondition "No rise in a month." ;
+    sloop:tier sloop:Standard ; sloop:specificationStyle sloop:StyleA .
+ex:ob a sloop:Obligation ; sloop:obligationId "OB-03" .

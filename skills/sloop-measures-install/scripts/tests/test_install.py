@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: MIT
+# Copyright 2026 dromologue.ai
+"""Tests for install.py. Each test carries the acceptance criterion it binds,
+from ../../SKILL.md, as a `SPEC:` marker.
+
+Run from the repository root:
+    python3 -m unittest discover -s skills/sloop-measures-install/scripts/tests
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import install as i  # noqa: E402
+
+SOURCE = HERE.parents[2] / "sloop-measures"
+
+
+def run(cwd: Path, *args: str, when: str = "2026-11-01T10:00:00Z") -> str:
+    env = dict(os.environ, GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.com",
+               GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@example.com",
+               GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
+    return subprocess.run(args, cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout
+
+
+class Repo:
+    def __init__(self, path: Path, github: bool = True):
+        self.path = path
+        run(path, "git", "init", "--quiet", "--initial-branch=main")
+        if github:
+            run(path, "git", "remote", "add", "origin", "https://github.com/example/shop.git")
+
+    def commit(self, message: str, when: str) -> None:
+        name = f"f{len(list(self.path.glob('f*')))}"
+        (self.path / name).write_text(message, encoding="utf-8")
+        run(self.path, "git", "add", name, when=when)
+        run(self.path, "git", "commit", "--quiet", "-m", message, when=when)
+
+    def tag(self, name: str, when: str) -> None:
+        run(self.path, "git", "tag", "-a", name, "-m", name, when=when)
+
+
+def cli(*args: str) -> tuple[int, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        code = i.main(list(args))
+    return code, out.getvalue() + err.getvalue()
+
+
+class Install(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Repo(Path(self.tmp.name))
+        for day in range(1, 8):
+            self.repo.commit(f"SHOP-{day} change", f"2026-12-{day:02d}T08:00:00Z")
+            self.repo.tag(f"v1.{day}.0", f"2026-12-{day:02d}T12:00:00Z")
+        os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+
+    def tearDown(self):
+        os.environ.pop("SLOOP_MEASURES_NOW", None)
+        self.tmp.cleanup()
+
+    def test_installs_the_skill_config_and_job(self):
+        # SPEC: AC-INST-01
+        code, output = cli("--target", str(self.repo.path), "--source", str(SOURCE))
+        self.assertEqual(code, 0, output)
+        installed = self.repo.path / ".agents" / "skills" / "sloop-measures"
+        self.assertTrue((installed / "scripts" / "measures.py").exists())
+        self.assertTrue((installed / "ontology" / "ontology.ttl").exists())
+        self.assertFalse((installed / "scripts" / "tests").exists())
+        config = json.loads((self.repo.path / "measures" / "config.json").read_text())
+        self.assertEqual(config["deployments"], {**config["deployments"], "source": "tags", "tag_pattern": "v[0-9]*"})
+        self.assertEqual(config["checks"]["source"], "github")
+        workflow = (self.repo.path / ".github" / "workflows" / "measures.yml").read_text()
+        self.assertIn("MEASURES_SCRIPT: .agents/skills/sloop-measures/scripts/measures.py", workflow)
+        self.assertIn("7 deployments found.", output)
+
+    def test_reads_the_repository_before_asking(self):
+        # SPEC: AC-INST-02
+        found = i.detect(self.repo.path)
+        self.assertEqual((found["deployments"], found["tag_pattern"], found["github"]), ("tags", "v[0-9]*", True))
+        self.assertEqual(found["work_item_projects"], ["SHOP"])
+        with tempfile.TemporaryDirectory() as other:
+            bare = Repo(Path(other), github=False)
+            (bare.path / "docs" / "releases").mkdir(parents=True)
+            (bare.path / "docs" / "releases" / "2026-12-01.md").write_text(
+                '<!-- sloop-release: {"release": "1", "at": "2026-12-01T10:00:00Z"} -->\n', encoding="utf-8")
+            (bare.path / "CLAUDE.md").write_text("notes\n", encoding="utf-8")
+            found = i.detect(bare.path)
+        self.assertEqual((found["deployments"], found["handover_glob"]), ("handovers", "docs/releases/*.md"))
+        self.assertEqual(found["skills_dir"], ".claude/skills")
+        self.assertFalse(found["github"])
+
+    def test_a_second_run_keeps_the_teams_choices(self):
+        # SPEC: AC-INST-03
+        cli("--target", str(self.repo.path), "--source", str(SOURCE))
+        config = self.repo.path / "measures" / "config.json"
+        config.write_text(config.read_text().replace('"v[0-9]*"', '"release/*"'), encoding="utf-8")
+        workflow = self.repo.path / ".github" / "workflows" / "measures.yml"
+        workflow.write_text(workflow.read_text() + "# edited\n", encoding="utf-8")
+        code, output = cli("--target", str(self.repo.path), "--source", str(SOURCE))
+        self.assertEqual(code, 0, output)
+        self.assertIn('"release/*"', config.read_text())
+        self.assertTrue(workflow.read_text().endswith("# edited\n"))
+        self.assertIn("left as it is", output)
+
+    def test_plan_changes_nothing(self):
+        # SPEC: AC-INST-04
+        before = run(self.repo.path, "git", "status", "--porcelain")
+        code, output = cli("--target", str(self.repo.path), "--source", str(SOURCE), "--plan")
+        self.assertEqual(code, 0, output)
+        self.assertIn("Plan, nothing changed", output)
+        self.assertEqual(run(self.repo.path, "git", "status", "--porcelain"), before)
+        self.assertFalse((self.repo.path / "measures").exists())
+
+    def test_works_without_the_rest_of_the_loop(self):
+        # SPEC: AC-INST-05
+        with tempfile.TemporaryDirectory() as lone:
+            alone = Path(lone) / "sloop-measures"
+            i.copy_skill(SOURCE, alone)  # the measures skill with no S Loop skill beside it
+            code, output = cli("--target", str(self.repo.path), "--source", str(alone))
+        self.assertEqual(code, 0, output)
+        self.assertIn("obligations discharged: cannot be read yet, no source", output)
+        self.assertIn("change failure rate: 0.0", output)
+
+    def test_refuses_outside_a_repository(self):
+        # SPEC: AC-INST-06
+        with tempfile.TemporaryDirectory() as empty:
+            code, output = cli("--target", empty, "--source", str(SOURCE))
+        self.assertEqual(code, 1)
+        self.assertIn("is not a git repository", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

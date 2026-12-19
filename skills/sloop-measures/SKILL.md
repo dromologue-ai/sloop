@@ -1,12 +1,15 @@
 ---
 name: sloop-measures
 description: >
-  Measuring how well the S Loop runs across many changes, from records the
-  team already keeps: cycle time and change failure rate first, with more
-  measures added as definitions. Every figure is computed by a script from
-  dated events read out of git, the deployment record, the work tracker and the
+  Measuring how well delivery runs across many changes, from records the
+  team already keeps: cycle time, change lead time, deployment frequency,
+  change failure rate, rework rate, failed deployment recovery time, releases
+  shipped past a failed check, and obligations discharged, tied together by a
+  Skill-O ontology. Every figure is computed by a script from dated events read
+  out of git, the deployment record, the CI checks, the work tracker and the
   incident record, and is written to a JSON file in the repository that is
-  updated on a schedule. States six moves, each with its gate. Load when a team
+  updated on a schedule. Works in any repository, with or without the rest of
+  the S Loop. States six moves, each with its gate. Load when a team
   asks how its delivery is going, when the measures are being set up in a
   repository, when the measures file is stale, failing or missing, when a
   measure is being defined or redefined, or when a reading is being taken into
@@ -14,8 +17,11 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
   kind: measure
+  ontology: "https://dromologue.ai/ns/sloop#"
+  ontology-version: "1.0.0"
+  skill-o: "1.2"
 ---
 
 # Measures: how well the loop runs, read from the team's own records
@@ -25,6 +31,38 @@ and the change model a reading feeds, are in
 [`../sloop-method/SKILL.md`](../sloop-method/SKILL.md). Ship's release record,
 which this skill reads as a deployment, is in
 [`../sloop-ship/SKILL.md`](../sloop-ship/SKILL.md).
+
+## The measures
+
+| Measure | Reads | Needs |
+|---|---|---|
+| Cycle time | days from work started to production | git, deployments, a work tracker |
+| Change lead time | hours from commit to production | git and deployments |
+| Deployment frequency | production deployments per week | deployments |
+| Change failure rate | share of deployments that failed | deployments; reverts and hotfixes from git, or recorded failures |
+| Rework rate | share of deployments that were unplanned | deployments and git |
+| Failed deployment recovery time | hours from a failed deployment to its recovery | deployments and failures |
+| Releases shipped past a failed check | share of deployments whose commit had a failed check | CI check results |
+| Obligations discharged | share of selected obligations whose check passed at release | the release handover's obligations line, or recordings |
+
+They are tied together by the S Loop ontology in
+[`ontology/`](ontology/ontology.ttl), written to the
+[Skill-O](https://skill-ontology.ai/) open standard and carried unchanged by
+every S Loop skill, so the skills form one practice: each measure names the
+events it is computed from, the dimension it reads (throughput, instability or
+assurance), the moves it is evidence for, and the measure it is read against. When this skill writes or reads records about the measures, it
+uses that ontology's terms: `measures.py rdf` writes the readings in them, and
+`skill-o check` checks them against the shapes in `ontology/shapes.ttl` where
+the validator is installed. Where it is not, say that the records were not
+checked.
+
+**Used alone.** None of this needs the other S Loop skills. A repository that
+keeps no obligations reads that measure as "no source", and a repository with
+no work tracker reads cycle time the same way; every other measure is read from
+git and the deployment record. Where a move such as `S-ship-02` is named, read
+it as the practice it describes, in the ontology's label for it. The install
+skill, [`../sloop-measures-install/SKILL.md`](../sloop-measures-install/SKILL.md),
+sets all of it up in one step.
 
 ## Purpose
 
@@ -54,8 +92,11 @@ whenever it loads in a repository.
 **It needs:** a git repository with its full history, and a record of
 production deployments: release tags, a deployment step that records each one,
 or Ship's release handovers. Cycle time also needs a work tracker; the first
-adapter is Jira Cloud. Change failure rate also needs a record of failures:
-reverts, hotfixes, recorded rollbacks or incidents.
+adapter is Jira Cloud. Change failure rate and recovery time also need a record
+of failures: reverts, hotfixes, recorded rollbacks or incidents. Releases
+shipped past a failed check needs the CI platform's check results; the first
+adapter is GitHub. Obligations discharged needs the release handovers'
+obligations lines or recordings.
 
 **It produces:** `measures/measures.json`, the readings, with the definitions
 they were read under, the state of each source and the quality of the data;
@@ -135,8 +176,9 @@ population and its exclusions.**
   identifier and a version, and that definition states what starts and stops
   the clock or what is counted over what, which records are in, and which are
   left out.
-- *Read off:* the `definitions` block of `measures/measures.json` and
-  [`references/definitions.md`](references/definitions.md).
+- *Read off:* the `definitions` block of `measures/measures.json`,
+  [`references/definitions.md`](references/definitions.md) and the measures in
+  [`ontology/ontology.ttl`](ontology/ontology.ttl).
 - *Rests on:* principles 3 and 6.
 - If two people read this number, would they say the same thing about what it
   counts?
@@ -283,3 +325,6 @@ configuration, the secrets, the scheduled job and the Confluence page.
 configuration.
 [`references/workflow-example.yml`](references/workflow-example.yml), the
 scheduled job for GitHub Actions.
+[`ontology/ontology.ttl`](ontology/ontology.ttl) and
+[`ontology/shapes.ttl`](ontology/shapes.ttl), the measures ontology and its
+rules, with valid and invalid examples in `ontology/examples/`.

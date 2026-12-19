@@ -15,9 +15,19 @@ in [setup.md](setup.md).
 |---|---|---|
 | `work_item.started` | The first time a work item entered an in-progress state | The work tracker's status history, read by status category |
 | `work_item.done` | The last time a work item entered a done state, where it is still done | The same |
+| `change.committed` | A commit, timed when it was written, linked to the first deployment that shipped it | Git, between one deployment and the one before it |
 | `deployment.succeeded` | A production deployment, with the work item keys in the commits it shipped | Release tags, a recorded deployment step, or Ship's release handover |
+| `deployment.unplanned` | A deployment made to fix or undo something already in production | A revert or hotfix among the commits it shipped, its handover, or its recording |
+| `deployment.checked` | Whether the commit a deployment shipped had a failed check, as `kind` passed or failed | The CI platform's check results, the handover, or the recording |
 | `failure.attributed` | A failure needing remediation, linked to the deployment it is attributed to | Reverts, hotfixes, recorded rollbacks, incidents |
+| `failure.recovered` | The failure of a deployment recovered, linked to that deployment | The deployment that shipped the revert or hotfix, a resolved incident, or a recording |
 | `incident.opened` | An incident, with the work items it is linked to | The incident record |
+| `incident.resolved` | The incident resolved | The incident record |
+| `obligation.discharged` | A selected obligation whose check passed at a release, linked to the release | The handover's obligations line, or a recording |
+| `obligation.outstanding` | A selected obligation whose check failed or did not run at a release | The same |
+
+The commits the measures script writes itself, those whose subject starts
+`measures:`, are data rather than change, and no event is made from them.
 
 Every event holds an identifier, a time in UTC, its source, a reference such as
 an issue key or a tag, and its links. It holds no summary, title, name or
@@ -111,6 +121,266 @@ second count by the first and multiply by 100.
   deployments, it is attributed to the later of the two inside the window, and
   an incident outside the window is not attributed.
 
+## Change lead time
+
+**Version 1.0.0, 2026-12-19.** The elapsed time from a change being committed
+to the first production deployment that ships it.
+
+- **Start:** each `change.committed`, timed when the commit was written, its
+  author date, which survives a rebase.
+- **Stop:** the `deployment.succeeded` that first shipped the commit: the first
+  deployment whose range, from the deployment before it, contains it.
+- **Population:** commits shipped by a deployment in the period. A commit
+  belongs to the period of the deployment that shipped it.
+- **Exclusions:** merge commits, which record a join rather than a change; the
+  script's own `measures:` commits; and the commits shipped by the first
+  deployment in the record, whose range has no lower bound and would otherwise
+  reach back to the first commit in the repository.
+- **Aggregates:** the median and the 85th percentile, as cycle time, in hours.
+- **Periods:** as cycle time. **Minimum evidence:** 5 commits. **Maximum age:**
+  7 days.
+- **Evidence for:** S-method-05, one change in flight; S-specify-05, tasks small
+  enough to state their own check.
+- **Read against:** rework rate. Lead time can be cut by shipping changes that
+  then need fixing.
+
+**By hand.** For each production deployment in the period, list the commits
+since the deployment before it, leaving out merges. For each, subtract the time
+it was written from the time of the deployment. Take the median and the 85th
+percentile of all the durations, as for cycle time.
+
+**Acceptance criteria.**
+
+- **AC-LT-01.** Given five commits written 1, 2, 4, 5 and 10 hours before the
+  deployment that shipped them, the reading is a median of 4.0 hours and an
+  85th percentile of 7.0, with n of 5.
+- **AC-LT-02.** Given a history whose first tag ships everything before it, a
+  `measures:` commit and a merge commit, none of those is counted, and the
+  commits written after the first tag and shipped by the second are.
+
+## Deployment frequency
+
+**Version 1.0.0, 2026-12-19.** The number of production deployments in the
+period, per week.
+
+- **Count:** `deployment.succeeded` events in the period, divided by the
+  period's length in weeks. The current month is measured to the as-of date.
+- **Coverage:** the reading is made only for a period the deployment record
+  covers in full, that is, a period starting on or after the first deployment
+  in the record. A covered period with no deployments reads 0.0, which is a
+  finding; a period the record does not cover cannot be read, because a
+  missing record is not a quiet month.
+- **Periods:** as cycle time. **Minimum evidence:** a covered period.
+  **Maximum age:** 7 days.
+- **Evidence for:** S-method-05, one change in flight; S-method-06, the verdict
+  opening the next change.
+- **Read against:** change failure rate. Deploying more often is worth nothing
+  if more of what is deployed fails.
+
+**By hand.** Count the production deployments in the period and divide by the
+number of days in it, times seven. Do not read a period that starts before the
+first deployment you have a record of.
+
+**Acceptance criteria.**
+
+- **AC-DF-01.** Given six deployments in the 30 days to the as-of date, and a
+  record starting before them, the reading is 1.4 deployments a week.
+- **AC-DF-02.** Given a month inside the record with no deployments, the
+  reading is 0.0 and readable; given a month or window starting before the
+  first deployment, the status is `insufficient_evidence` with no value.
+
+## Rework rate
+
+**Version 1.0.0, 2026-12-19.** The percentage of production deployments in the
+period that were unplanned: made to fix or undo something already in
+production.
+
+- **Denominator:** `deployment.succeeded` events in the period.
+- **Numerator:** those with a `deployment.unplanned`. A deployment is unplanned
+  when it ships a revert, or a commit whose subject matches
+  `failures.hotfix_pattern`, or when its handover line carries
+  `"unplanned": true`, or when it was recorded with
+  `record-deployment --unplanned`.
+- **Periods, minimum evidence and maximum age:** as change failure rate.
+- **Evidence for:** S-ship-08, root cause before any fix; S-specify-06, the
+  failure modes given tests; S-ship-02, the enforced layer.
+- **Read against:** change lead time.
+
+The DORA research programme added rework rate in 2024. Change failure rate asks
+how often a deployment fails; rework rate asks how much of the deployment work
+is spent putting things right.
+
+**By hand.** Count the production deployments in the period. Count how many of
+them carried a revert or a hotfix, or were made only to put something right.
+Divide the second count by the first and multiply by 100.
+
+**Acceptance criteria.**
+
+- **AC-RW-01.** Given eight deployments, one shipping a revert and one shipping
+  a hotfix, those two are unplanned and the reading is 2 of 8, 25.0 per cent.
+- **AC-RW-02.** Given a handover line with `"unplanned": true`, or a deployment
+  recorded with `--unplanned`, that deployment is unplanned.
+
+## Failed deployment recovery time
+
+**Version 1.0.0, 2026-12-19.** The elapsed time from a production deployment
+that failed to the first recovery recorded against it.
+
+- **Start:** a `deployment.succeeded` with at least one `failure.attributed`.
+- **Stop:** the earliest `failure.recovered` linked to that deployment, at or
+  after it: for a revert or a hotfix, the first deployment that shipped the
+  fixing commit; for an incident, the time the incident was resolved; for a
+  rollback or anything else, the time given to
+  `measures.py record-recovery`.
+- **Population:** failed deployments recovered in the period. A deployment
+  belongs to the period of its recovery. A failed deployment with no recovery
+  yet is left out of the reading and counted in the quality block as
+  `failures_unrecovered`.
+- **Aggregates:** the median and the 85th percentile, in hours.
+- **Minimum evidence:** 3 recovered deployments, since failures are rare.
+  **Maximum age:** 7 days.
+- **Evidence for:** S-ship-04, the release instrumented; S-ship-08, root cause.
+- **Read against:** change failure rate.
+
+**By hand.** For each failed deployment recovered in the period, subtract the
+time of the deployment from the time service was restored: when the fix was
+deployed, the rollback finished or the incident was resolved. Take the median
+and the 85th percentile.
+
+**Acceptance criteria.**
+
+- **AC-RT-01.** Given a deployment at 12:00 whose commit is reverted at 14:00
+  and the revert deployed at 18:00, the deployment recovered at 18:00, 6.0
+  hours after it.
+- **AC-RT-02.** Given a failed deployment with two recoveries, the earlier is
+  used; given a failed deployment with none, it is left out and counted in
+  `failures_unrecovered`.
+- **AC-RT-03.** Given an incident attributed to a deployment and resolved, the
+  deployment recovered when the incident was resolved.
+
+## Releases shipped past a failed check
+
+**Version 1.0.0, 2026-12-19.** The percentage of production deployments, among
+those whose check result is known, whose deployed commit had a failed check.
+
+- **Denominator:** deployments in the period with a `deployment.checked`.
+- **Numerator:** those whose result is `failed`.
+- **Result:** read from the CI platform for the commit each deployment shipped
+  (the GitHub adapter reads check runs and commit statuses), from the handover
+  line's `"checks"` field, or from `record-deployment --checks`. A check that
+  failed, timed out, was cancelled or needed action is failed; a commit whose
+  checks have not all finished has no result yet. `checks.names` narrows the
+  checks read to those the team treats as required; empty reads them all.
+- **Exclusions:** deployments with no known result, reported in the quality
+  block as `deployments_without_check_result`.
+- **Periods, minimum evidence and maximum age:** as change failure rate.
+- **Evidence for:** S-ship-02, the enforced layer before release; S-ship-10, no
+  claim of done without fresh evidence.
+- **Read against:** deployment frequency.
+
+A measure never blocks (S-measures-03), and this one reports releases that
+went out past a check; it does not stop one. Where a team ships past a failed
+check on purpose, as Ship allows for a policy finding with an owner, the
+reading is how often that happened.
+
+**By hand.** List the production deployments in the period. For each, look up
+whether every check on the deployed commit had passed. Count those with a
+failed check, divide by those you could look up, and multiply by 100.
+
+**Acceptance criteria.**
+
+- **AC-CHK-01.** Given six deployments, five with a known result of which one
+  failed, the reading is 1 of 5, 20.0 per cent, and one in six deployments has
+  no check result.
+- **AC-CHK-02.** Given a commit with a failed check run, or a commit status in
+  error, the result is failed; one with a check still running has no result;
+  one whose checks all succeeded has passed; and with `checks.names` set, a
+  failure in a check not named is ignored.
+- **AC-CHK-03.** Given no check source and no recorded results, the status is
+  `no_source`.
+
+## Obligations discharged
+
+**Version 1.0.0, 2026-12-19.** The percentage of selected obligations whose
+check passed at the release that carried them.
+
+- **Denominator:** the `obligation.discharged` and `obligation.outstanding`
+  events in the period: one per obligation in the selected set (S-scaffold-01)
+  per release.
+- **Numerator:** the discharged ones.
+- **Source:** each release handover carries one line naming the selected
+  obligations whose policy check passed and those whose check failed or was not
+  evaluated:
+
+  ```markdown
+  <!-- sloop-obligations: {"release": "2026.12.1", "discharged": ["OB-01", "OB-02"], "outstanding": ["OB-03"]} -->
+  ```
+
+  A team not using the S Loop records the same with
+  `measures.py record-obligations`. An obligation is placed at the time of the
+  release it names, or at the line's `"at"` where the release is not in the
+  deployment record.
+- **Without obligations:** a repository that keeps no obligations reads
+  `no_source`, never a zero, and every other measure is unaffected.
+- **Periods, minimum evidence and maximum age:** as change failure rate, with
+  the minimum counted in obligations.
+- **Evidence for:** S-scaffold-01, obligations selected from the constitution;
+  S-scaffold-05 and S-scaffold-06, their checks standing and running from the
+  first commit.
+- **Read against:** change lead time.
+
+**By hand.** For each release in the period, take its handover's list of
+selected obligations and count those whose check passed. Add up across the
+releases, divide by the total selected, and multiply by 100.
+
+**Acceptance criteria.**
+
+- **AC-OB-01.** Given one release discharging three obligations with one
+  outstanding, and another discharging two, the reading is 5 of 6, 83.3 per
+  cent; a line left as the template's placeholder is not read.
+- **AC-OB-02.** Given a repository with no obligations recorded, the status is
+  `no_source`.
+
+## How the measures fit together
+
+The measures are tied together by the S Loop ontology, in
+[`../ontology/ontology.ttl`](../ontology/ontology.ttl), written to the
+[Skill-O](https://skill-ontology.ai/) open standard. It names each measure, the
+event types it is computed from, the dimension of delivery it reads, the moves
+it is evidence for, and the measure it is read against, so that no measure is
+improved at another's cost:
+
+| Dimension | Measures |
+|---|---|
+| Throughput | cycle time, change lead time, deployment frequency, failed deployment recovery time |
+| Instability | change failure rate, rework rate |
+| Assurance | releases shipped past a failed check, obligations discharged |
+
+| Measure | Read against |
+|---|---|
+| Deployment frequency | change failure rate |
+| Cycle time | change failure rate |
+| Failed deployment recovery time | change failure rate |
+| Change lead time | rework rate |
+| Releases shipped past a failed check | deployment frequency |
+| Obligations discharged | change lead time |
+
+The ontology's shapes state the gates a record can show: every measure names
+its kind, its events, its minimum and its moves, and a reading that cannot be
+read carries no value. `measures.py rdf` writes the readings in the ontology's
+terms, and `skill-o check` checks them.
+
+- **AC-ONT-01.** Every definition in the script has a measure in the ontology
+  with the same identifier, version, kind, unit, minimum evidence, maximum age
+  and moves.
+- **AC-RDF-01.** The readings written as RDF name the measure each reads in the
+  ontology's terms and its status, and a reading that cannot be read carries no
+  value.
+
+The DORA research programme added rework rate in 2024 and in 2025 stopped
+grouping teams into low, medium, high and elite performers. This skill
+compares a team with its own history and never prints a tier.
+
 ## The sources and the file
 
 - **AC-SRC-01.** Given a work item source that refuses its credentials, the
@@ -135,19 +405,3 @@ second count by the first and multiply by 100.
 - **AC-STORE-03.** Given no remote, the command says so; with `--local` it
   works on the checkout.
 
-## Measures to add later
-
-Each is a definition and its fixtures; none needs a new adapter unless noted.
-
-| Measure | Kind | Needs |
-|---|---|---|
-| Change lead time | time, commit to production | git and deployments, already read |
-| Deployment frequency | count per week | deployments, already read |
-| Rework rate | rate of unplanned deployments | a way to flag a deployment as unplanned |
-| Failed deployment recovery time | time | a `failure.recovered` event |
-| Releases shipped past a failed check | rate | CI results or the release handover |
-| Obligations discharged | rate | `obligations.md` and the handover |
-
-The DORA research programme added rework rate in 2024 and in 2025 stopped
-grouping teams into low, medium, high and elite performers. This skill
-compares a team with its own history and never prints a tier.

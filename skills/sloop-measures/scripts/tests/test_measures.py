@@ -374,6 +374,288 @@ class SharedStore(unittest.TestCase):
         self.assertTrue((self.alice.path / "measures" / "measures.json").exists())
 
 
+def commit_event(sha: str, at: str, deployment: str) -> dict:
+    return {"id": f"commit:{sha}", "type": "change.committed", "at": at,
+            "source": "derived", "ref": sha, "links": [deployment]}
+
+
+def simple(event_type: str, ident: str, at: str, links, source="derived", **extra) -> dict:
+    return {"id": ident, "type": event_type, "at": at, "source": source,
+            "ref": ident.split(":")[-1], "links": list(links), **extra}
+
+
+def with_minimum(measure: str, minimum: int):
+    """Lower one definition's minimum evidence inside a `with` block."""
+    definition = next(d for d in m.DEFINITIONS if d["id"] == measure)
+
+    class Lowered:
+        def __enter__(self):
+            self.before = definition["quality"]["min_evidence"]
+            definition["quality"]["min_evidence"] = minimum
+
+        def __exit__(self, *exc):
+            definition["quality"]["min_evidence"] = self.before
+    return Lowered()
+
+
+class ChangeLeadTime(unittest.TestCase):
+    def test_median_and_p85_in_hours_from_commit_to_deployment(self):
+        # SPEC: AC-LT-01
+        events = [deploy("v1", "2026-12-10T00:00:00Z")]
+        for i, hours in enumerate([1, 2, 4, 5, 10]):
+            events.append(commit_event(f"c{i}", f"2026-12-09T{24 - hours:02d}:00:00Z", "v1"))
+        readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        r = reading(readings, "change-lead-time", "rolling-30d")
+        self.assertEqual((r["status"], r["n"]), ("ok", 5))
+        self.assertEqual(r["aggregates"], {"median": 4.0, "p85": 7.0})
+
+    def test_first_deployment_merges_and_data_commits_are_not_counted(self):
+        # SPEC: AC-LT-02
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            repo.commit("PAY-1 the start of the history", "2026-01-01T10:00:00Z")
+            repo.tag("v1", "2026-12-01T12:00:00Z")
+            repo.commit("PAY-2 a change", "2026-12-02T10:00:00Z")
+            repo.commit("measures: update readings", "2026-12-02T11:00:00Z")
+            run(repo.path, "git", "checkout", "--quiet", "-b", "side", when="2026-12-02T11:30:00Z")
+            repo.commit("PAY-3 on a branch", "2026-12-02T12:00:00Z")
+            run(repo.path, "git", "checkout", "--quiet", "main", when="2026-12-02T12:30:00Z")
+            run(repo.path, "git", "merge", "--quiet", "--no-ff", "-m", "Merge PAY-3", "side",
+                when="2026-12-02T13:00:00Z")
+            repo.tag("v2", "2026-12-02T14:00:00Z")
+            repo.config()
+            os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+            try:
+                result = m.collect(repo.path)
+            finally:
+                os.environ.pop("SLOOP_MEASURES_NOW", None)
+        commits = sorted(e["at"] for e in result["events"].values() if e["type"] == "change.committed")
+        self.assertEqual(commits, ["2026-12-02T10:00:00Z", "2026-12-02T12:00:00Z"])
+
+
+class DeploymentFrequency(unittest.TestCase):
+    def test_per_week_over_a_covered_period(self):
+        # SPEC: AC-DF-01
+        events = [deploy("v0", "2026-10-01T00:00:00Z")]
+        events += [deploy(f"v{i}", f"2026-12-{i:02d}T00:00:00Z") for i in range(1, 7)]
+        readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        r = reading(readings, "deployment-frequency", "rolling-30d")
+        self.assertEqual((r["status"], r["n"], r["value"]), ("ok", 6, 1.4))
+
+    def test_quiet_month_reads_zero_and_uncovered_period_cannot_be_read(self):
+        # SPEC: AC-DF-02
+        events = [deploy("v1", "2026-10-15T00:00:00Z"), deploy("v2", "2026-12-01T00:00:00Z")]
+        readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        november = reading(readings, "deployment-frequency", "2026-11")
+        self.assertEqual((november["status"], november["value"]), ("ok", 0.0))
+        october = reading(readings, "deployment-frequency", "2026-10")
+        self.assertEqual((october["status"], october["value"]), ("insufficient_evidence", None))
+        self.assertEqual(reading(readings, "deployment-frequency", "rolling-90d")["status"], "insufficient_evidence")
+
+
+class ReworkRate(unittest.TestCase):
+    def test_deployments_shipping_a_revert_or_hotfix_are_unplanned(self):
+        # SPEC: AC-RW-01
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            bad = repo.commit("PAY-1 add the export", "2026-12-01T10:00:00Z")
+            repo.tag("v1", "2026-12-01T12:00:00Z")
+            repo.commit(f"Revert the export\n\nThis reverts commit {bad}.", "2026-12-02T10:00:00Z")
+            repo.tag("v2", "2026-12-02T12:00:00Z")
+            repo.commit("hotfix: guard the empty list", "2026-12-03T10:00:00Z")
+            repo.tag("v3", "2026-12-03T12:00:00Z")
+            for day in range(4, 9):
+                repo.commit(f"PAY-{day} change", f"2026-12-{day:02d}T10:00:00Z")
+                repo.tag(f"v{day}", f"2026-12-{day:02d}T12:00:00Z")
+            repo.config()
+            os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+            try:
+                result = m.collect(repo.path)
+            finally:
+                os.environ.pop("SLOOP_MEASURES_NOW", None)
+        unplanned = sorted(e["ref"] for e in result["events"].values() if e["type"] == "deployment.unplanned")
+        self.assertEqual(unplanned, ["v2", "v3"])
+        r = reading(result["document"]["readings"], "rework-rate", "rolling-30d")
+        self.assertEqual((r["numerator"], r["denominator"], r["value"]), (2, 8, 25.0))
+
+    def test_handover_and_recorded_deployments_can_be_marked_unplanned(self):
+        # SPEC: AC-RW-02
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs" / "handovers").mkdir(parents=True)
+            (root / "docs" / "handovers" / "r.md").write_text(
+                '<!-- sloop-release: {"release": "2026.12.2", "at": "2026-12-02T10:00:00Z", '
+                '"unplanned": true, "checks": "failed"} -->\n', encoding="utf-8")
+            found = m.deployments_from_handovers(root, "docs/handovers/*.md")
+        self.assertEqual((found[0].get("unplanned"), found[0].get("checks")), (True, "failed"))
+        events = m.unplanned_events(found, m.DEFAULT_CONFIG)
+        self.assertEqual([(e["ref"], e["source"]) for e in events], [("2026.12.2", "handovers")])
+        recorded = m.unplanned_event("deploy-77", m.parse_time("2026-12-03T00:00:00Z"), "recorded")
+        readings, _ = m.compute(as_map([deploy("deploy-77", "2026-12-03T00:00:00Z"), recorded]),
+                                m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        self.assertEqual(reading(readings, "rework-rate", "rolling-30d")["numerator"], 1)
+
+
+class RecoveryTime(unittest.TestCase):
+    def test_revert_recovers_at_the_deployment_that_ships_it(self):
+        # SPEC: AC-RT-01
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            repo.commit("PAY-0 start", "2026-11-30T10:00:00Z")
+            repo.tag("v0", "2026-11-30T12:00:00Z")
+            bad = repo.commit("PAY-1 add the export", "2026-12-01T10:00:00Z")
+            repo.tag("v1", "2026-12-01T12:00:00Z")
+            repo.commit(f"Revert the export\n\nThis reverts commit {bad}.", "2026-12-01T14:00:00Z")
+            repo.tag("v2", "2026-12-01T18:00:00Z")
+            repo.config()
+            os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+            try:
+                result = m.collect(repo.path)
+            finally:
+                os.environ.pop("SLOOP_MEASURES_NOW", None)
+        recovered = [e for e in result["events"].values() if e["type"] == "failure.recovered"]
+        self.assertEqual([(e["at"], e["links"]) for e in recovered], [("2026-12-01T18:00:00Z", ["v1"])])
+        with with_minimum("failed-deployment-recovery-time", 1):
+            readings, _ = m.compute(result["events"], m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        self.assertEqual(reading(readings, "failed-deployment-recovery-time", "rolling-30d")["value"], 6.0)
+
+    def test_earliest_recovery_counts_and_unrecovered_failures_are_reported(self):
+        # SPEC: AC-RT-02
+        events = [
+            deploy("v1", "2026-12-01T00:00:00Z"), deploy("v2", "2026-12-02T00:00:00Z"),
+            failure("rollback", "a1", "2026-12-01T01:00:00Z", "v1"),
+            failure("rollback", "a2", "2026-12-02T01:00:00Z", "v2"),
+            simple("failure.recovered", "recovered:r1", "2026-12-01T05:00:00Z", ["v1"], "recorded"),
+            simple("failure.recovered", "recovered:r2", "2026-12-01T03:00:00Z", ["v1"], "recorded"),
+        ]
+        with with_minimum("failed-deployment-recovery-time", 1):
+            readings, quality = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        r = reading(readings, "failed-deployment-recovery-time", "rolling-30d")
+        self.assertEqual((r["n"], r["value"]), (1, 3.0))
+        self.assertEqual(quality["failures_unrecovered"], 1)
+
+    def test_resolved_incident_recovers_its_deployment(self):
+        # SPEC: AC-RT-03
+        deployments = [{"ref": "v1", "at": m.parse_time("2026-12-01T00:00:00Z"), "links": ["PAY-1"]}]
+        incidents = [{"ref": "OPS-1", "at": "2026-12-01T02:00:00Z", "links": ["PAY-1"]}]
+        found = m.failures_from_incidents(incidents, deployments, 7, {"OPS-1": "2026-12-01T09:30:00Z"})
+        self.assertEqual(sorted((e["type"], e["at"]) for e in found),
+                         [("failure.attributed", "2026-12-01T02:00:00Z"), ("failure.recovered", "2026-12-01T09:30:00Z")])
+
+
+class PastFailedCheck(unittest.TestCase):
+    def test_rate_over_deployments_with_a_known_result(self):
+        # SPEC: AC-CHK-01
+        events = [deploy(f"v{i}", f"2026-12-{i:02d}T00:00:00Z") for i in range(1, 7)]
+        for i in range(1, 6):
+            kind = "failed" if i == 3 else "passed"
+            events.append(simple("deployment.checked", f"checks:v{i}", f"2026-12-{i:02d}T00:00:00Z",
+                                 [f"v{i}"], "github", kind=kind))
+        config = m.merge(m.DEFAULT_CONFIG, {"checks": {"source": "github"}})
+        readings, quality = m.compute(as_map(events), config, OK_SOURCES[:1], AS_OF)
+        r = reading(readings, "releases-past-failed-check", "rolling-30d")
+        self.assertEqual((r["numerator"], r["denominator"], r["value"]), (1, 5, 20.0))
+        self.assertEqual(quality["deployments_without_check_result"], 0.167)
+
+    def test_github_results_from_check_runs_and_statuses(self):
+        # SPEC: AC-CHK-02
+        answers = {
+            "aaa": ([{"name": "test", "status": "completed", "conclusion": "success"},
+                     {"name": "lint", "status": "completed", "conclusion": "failure"}], []),
+            "bbb": ([{"name": "test", "status": "completed", "conclusion": "success"}],
+                    [{"context": "deploy/preview", "state": "error"}]),
+            "ccc": ([{"name": "test", "status": "in_progress", "conclusion": None}], []),
+            "ddd": ([{"name": "test", "status": "completed", "conclusion": "success"}], []),
+            "eee": ([], []),
+        }
+
+        def http(method, path, body):
+            sha = path.split("/commits/")[1].split("/")[0]
+            runs, statuses = answers[sha]
+            return {"check_runs": runs} if "check-runs" in path else {"statuses": statuses}
+        reader = m.GitHubChecks(http, "o/r", [])
+        self.assertEqual([reader.result(s) for s in "aaa bbb ccc ddd eee".split()],
+                         ["failed", "failed", None, "passed", None])
+        only_test = m.GitHubChecks(http, "o/r", ["test"])
+        self.assertEqual(only_test.result("aaa"), "passed")
+
+    def test_no_check_source_means_no_reading(self):
+        # SPEC: AC-CHK-03
+        events = [deploy(f"v{i}", f"2026-12-{i:02d}T00:00:00Z") for i in range(1, 7)]
+        readings, quality = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        self.assertEqual(reading(readings, "releases-past-failed-check", "rolling-30d")["status"], "no_source")
+        self.assertIsNone(quality["deployments_without_check_result"])
+
+
+class ObligationsDischarged(unittest.TestCase):
+    def test_rate_from_the_handover_lines(self):
+        # SPEC: AC-OB-01
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs" / "handovers").mkdir(parents=True)
+            (root / "docs" / "handovers" / "a.md").write_text(
+                '<!-- sloop-obligations: {"release": "2026.12.1", "discharged": ["OB-01", "OB-02", "OB-03"], '
+                '"outstanding": ["OB-04"]} -->\n'
+                '<!-- sloop-obligations: {"release": "<version>", "discharged": ["<OB-NN>"], "outstanding": []} -->\n',
+                encoding="utf-8")
+            (root / "docs" / "handovers" / "b.md").write_text(
+                '<!-- sloop-obligations: {"release": "2026.12.2", "at": "2026-12-05T00:00:00Z", '
+                '"discharged": ["OB-01", "OB-02"], "outstanding": []} -->\n', encoding="utf-8")
+            found = m.obligations_from_handovers(
+                root, "docs/handovers/*.md", {"2026.12.1": m.parse_time("2026-12-01T00:00:00Z")})
+        self.assertEqual(len(found), 6)
+        readings, _ = m.compute(as_map(found), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        r = reading(readings, "obligations-discharged", "rolling-30d")
+        self.assertEqual((r["numerator"], r["denominator"], r["value"], r["status"]), (5, 6, 83.3, "ok"))
+
+    def test_a_repository_without_obligations_has_no_source(self):
+        # SPEC: AC-OB-02
+        events = [deploy(f"v{i}", f"2026-12-{i:02d}T00:00:00Z") for i in range(1, 7)]
+        readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        self.assertEqual(reading(readings, "obligations-discharged", "rolling-30d")["status"], "no_source")
+
+
+ONTOLOGY = Path(__file__).resolve().parents[2] / "ontology" / "ontology.ttl"
+
+
+class Ontology(unittest.TestCase):
+    def test_every_definition_matches_its_term_in_the_ontology(self):
+        # SPEC: AC-ONT-01
+        text = ONTOLOGY.read_text(encoding="utf-8")
+        self.assertIn(f'owl:versionInfo "{m.ONTOLOGY_VERSION}"', text)
+        self.assertIn(f"<{m.ONTOLOGY_IRI}> a owl:Ontology", text)
+        skill = (ONTOLOGY.parents[1] / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(f'ontology: "{m.ONTOLOGY_IRI}"', skill)
+        self.assertIn(f'ontology-version: "{m.ONTOLOGY_VERSION}"', skill)
+        self.assertEqual(set(m.MEASURE_TERMS), {d["id"] for d in m.DEFINITIONS})
+        for definition in m.DEFINITIONS:
+            term = m.MEASURE_TERMS[definition["id"]]
+            block = text.split(f"sloop:{term} a sloop:Measure ;", 1)[1].split("\n\n", 1)[0]
+            self.assertIn(f'sloop:measureId "{definition["id"]}"', block)
+            self.assertIn(f'sloop:definitionVersion "{definition["version"]}"', block)
+            self.assertIn(f'sloop:unit "{definition["unit"]}"', block)
+            self.assertIn(f'sloop:measureKind sloop:{definition["measure_kind"].capitalize()}', block)
+            self.assertIn(f'sloop:minimumEvidence {definition["quality"]["min_evidence"]} ', block)
+            self.assertIn(f'sloop:maximumAgeSeconds {definition["quality"]["max_age_seconds"]} ', block)
+            for move in definition["proves"]:
+                self.assertIn(f"sloop:{move}", block)
+
+    def test_readings_are_written_in_the_ontology_terms(self):
+        # SPEC: AC-RDF-01
+        events = [deploy(f"v{i}", f"2026-12-{i:02d}T00:00:00Z") for i in range(1, 7)]
+        readings, quality = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        document = {"as_of": "2026-12-16", "readings": readings}
+        text = m.turtle(document)
+        self.assertIn(f"@prefix sloop: <{m.ONTOLOGY_IRI}> .", text)
+        cfr = text.split("<urn:sloop-measures:2026-12-16:change-failure-rate/rolling-30d>", 1)[1].split(" .\n", 1)[0]
+        self.assertIn("sloop:ofMeasure sloop:ChangeFailureRate", cfr)
+        self.assertIn("sloop:readingStatus sloop:Readable", cfr)
+        self.assertIn('sloop:value "0.0"^^xsd:decimal', cfr)
+        cycle = text.split("<urn:sloop-measures:2026-12-16:cycle-time/rolling-30d>", 1)[1].split(" .\n", 1)[0]
+        self.assertIn("sloop:readingStatus sloop:NoSource", cycle)
+        self.assertNotIn("sloop:value", cycle)
+
+
 class Percentile(unittest.TestCase):
     def test_linear_interpolation(self):
         # SPEC: AC-CT-01
