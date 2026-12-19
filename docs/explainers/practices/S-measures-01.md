@@ -28,7 +28,7 @@ on a change. The gate checks that each measure in the measures file has a
 definition with an identifier and a version, stating what starts and stops the
 clock or what is counted over what, which records are in, and which are left
 out. It is read off the `definitions` block of `measures/measures.json`, the
-skill's `references/definitions.md`, and the measures in the Skill-O ontology
+skill's `references/definitions.md`, and the measures in the S Loop ontology
 the skill carries.
 
 All eight measures meet this gate as shipped; the [index](../README.md#the-measures)

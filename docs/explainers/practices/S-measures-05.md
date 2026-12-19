@@ -26,7 +26,7 @@ The gate checks that each definition states its minimum evidence and maximum
 age, and that any reading below the minimum or from a stale or failed source
 carries the corresponding status with no value presented as current. It is read
 off the `status` of each reading and the `sources` and `quality` blocks of the
-measures file. The Skill-O ontology's shapes refuse a reading that cannot be
+measures file. The S Loop ontology's shapes refuse a reading that cannot be
 read but carries a value.
 
 Source: [sloop-measures](../../../skills/sloop-measures/SKILL.md), principle 4.

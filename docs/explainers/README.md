@@ -98,10 +98,10 @@ practice whose gate records it.
 The measures read how well delivery runs across many changes, from records the
 team already keeps. Each is computed by a script from dated events, never
 typed in, and compared with the team's own history, never with an industry
-tier. The measures skill ties them together in a
-[Skill-O](https://skill-ontology.ai/) ontology that gives each one a dimension
-and the measure it is read against, so that none is improved at another's
-cost.
+tier. The S Loop ontology, written to the
+[Skill-O](https://skill-ontology.ai/) open standard and carried by every skill,
+gives each measure a dimension and the measure it is read against, so that none
+is improved at another's cost.
 
 | Measure | Reads | Dimension | Read against |
 |---|---|---|---|
