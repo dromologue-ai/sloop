@@ -506,9 +506,12 @@ class SharedStore(unittest.TestCase):
         recorded = [json.loads(line) for line in events.splitlines() if '"loop.step"' in line]
         self.assertEqual([e["kind"] for e in sorted(recorded, key=lambda e: e["at"])], [s for s, _, _ in steps])
         self.assertEqual(next(e for e in recorded if e["kind"] == "fix")["links"], ["F-01"])
+        # A second finding fixed in the same commit, at the same time, is a fix of its own.
+        self.cli(self.bob, "record-step", "--change", "069", "--step", "fix", "--at", "2026-12-08T15:00:00Z",
+                 "--link", "F-02")
         self.cli(self.alice.path, "collect")
         status = self.cli(self.bob, "status")
-        self.assertIn("S Loop run 069: 8 steps, 1 fixes, closed by its verdict", status)
+        self.assertIn("S Loop run 069: 9 steps, 2 fixes, closed by its verdict", status)
         self.assertEqual(self.cli(self.alice.path, "validate").strip().splitlines()[-1], "Valid.")
 
     def test_a_step_outside_the_loop_or_with_free_text_is_refused(self):
