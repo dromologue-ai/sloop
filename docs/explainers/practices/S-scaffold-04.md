@@ -28,7 +28,7 @@ check, and that any violation of a non-negotiable is either justified in
 writing or the plan changed. It is read off the plan and its constitution-check
 record.
 
-Across changes none of the eight measures lists this move as evidence. The gate
+Across changes none of the ten measures lists this move as evidence. The gate
 is the reading.
 
 Source: [sloop-scaffold](../../../skills/sloop-scaffold/SKILL.md), principle 5.

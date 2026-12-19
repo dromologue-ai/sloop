@@ -24,8 +24,12 @@ On each change the gate checks that the filed bundle carries every one of the
 listed parts. A bundle missing any of them has not closed the loop. It is read
 off the filed bundle.
 
-Across changes none of the eight measures lists this move as evidence. The
-observability the bundle carries is what [failed deployment recovery
+Across changes [time to version](../measures/time-to-version.md) lists this
+move as evidence. A change filed as a complete, versioned bundle is a change
+somebody can take, and the time from commit to that version shows how long
+finished work waits before it is packaged. Time to version is read against
+[releases shipped past a failed check](../measures/releases-past-failed-check.md).
+The observability the bundle carries is also what [failed deployment recovery
 time](../measures/failed-deployment-recovery-time.md) depends on when something
 fails, but that measure lists S-ship-04 and S-ship-08 as its evidence.
 

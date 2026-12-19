@@ -29,7 +29,7 @@ signal that decided. Its gate is [S-scope-05](../practices/S-scope-05.md): the
 Scope artefact lists what was read, each question with what its answer changed,
 and the requester's confirmation of the hypothesis as played back.
 
-Across changes none of the eight measures lists S-scope-05 as evidence. The gate
+Across changes none of the ten measures lists S-scope-05 as evidence. The gate
 is the reading.
 
 Source: [sloop-scope](../../../skills/sloop-scope/SKILL.md), the conversation

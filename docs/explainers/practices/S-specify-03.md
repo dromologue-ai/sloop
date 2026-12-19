@@ -26,7 +26,7 @@ On each change the gate checks that the specification carries none of the six
 smells and that every answer given is in the specification. It is read off the
 specification and its dated clarifications.
 
-Across changes none of the eight measures lists this move as evidence. An
+Across changes none of the ten measures lists this move as evidence. An
 ambiguity that survives often returns as an unplanned fix, which [rework
 rate](../measures/rework-rate.md) counts, though it counts unplanned
 deployments from any cause.

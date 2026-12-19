@@ -433,6 +433,112 @@ class ChangeLeadTime(unittest.TestCase):
         self.assertEqual(commits, ["2026-12-02T10:00:00Z", "2026-12-02T12:00:00Z"])
 
 
+    def test_a_deployment_with_a_failed_check_is_not_the_stop(self):
+        # SPEC: AC-LT-03
+        events = [deploy("v1", "2026-12-10T00:00:00Z"), deploy("v2", "2026-12-10T06:00:00Z"),
+                  simple("deployment.checked", "checks:v1", "2026-12-10T00:00:00Z", ["v1"], "github", kind="failed"),
+                  simple("deployment.checked", "checks:v2", "2026-12-10T06:00:00Z", ["v2"], "github", kind="passed")]
+        for i in range(5):
+            events.append(commit_event(f"c{i}", "2026-12-09T22:00:00Z", "v1"))
+        config = m.merge(m.DEFAULT_CONFIG, {"checks": {"source": "github"}})
+        readings, quality = m.compute(as_map(events), config, OK_SOURCES[:1], AS_OF)
+        self.assertEqual(reading(readings, "change-lead-time", "rolling-30d")["aggregates"]["median"], 8.0)
+        self.assertEqual(quality["deployments_held_by_failed_check"], 1)
+        loose = m.merge(config, {"deployments": {"require_passed_checks": False}})
+        readings, _ = m.compute(as_map(events), loose, OK_SOURCES[:1], AS_OF)
+        self.assertEqual(reading(readings, "change-lead-time", "rolling-30d")["aggregates"]["median"], 2.0)
+
+
+class StopPoints(unittest.TestCase):
+    """Time to version and time to customer, either side of production."""
+
+    def history(self, repo: Repo) -> None:
+        repo.commit("PAY-0 the start of the history", "2026-11-20T10:00:00Z")
+        repo.tag("v1.0.0", "2026-11-20T11:00:00Z")
+        repo.tag("ga-1", "2026-11-20T12:00:00Z")
+        for day in range(1, 7):
+            repo.commit(f"PAY-{day} change", f"2026-12-{day:02d}T10:00:00Z")
+            repo.tag(f"v1.0.{day}", f"2026-12-{day:02d}T12:00:00Z")
+        repo.tag("ga-2", "2026-12-08T10:00:00Z")
+
+    def collect(self, repo: Repo, **config) -> dict:
+        repo.config(**config)
+        os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+        try:
+            return m.collect(repo.path)
+        finally:
+            os.environ.pop("SLOOP_MEASURES_NOW", None)
+
+    def test_each_stop_point_reads_from_its_own_tags(self):
+        # SPEC: AC-TV-01
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            self.history(repo)
+            result = self.collect(repo, deployments={"tag_pattern": "v*"}, stages={
+                "version": {"source": "tags", "tag_pattern": "v*"},
+                "customer": {"source": "tags", "tag_pattern": "ga-*"}})
+        readings = result["document"]["readings"]
+        version = reading(readings, "time-to-version", "rolling-30d")
+        customer = reading(readings, "time-to-customer", "rolling-30d")
+        self.assertEqual((version["status"], version["n"], version["value"]), ("ok", 6, 2.0))
+        # Each change waits from its commit to the next general release on 8 December.
+        self.assertEqual((customer["status"], customer["n"]), ("ok", 6))
+        self.assertEqual(customer["aggregates"]["median"], 108.0)  # 168, 144, 120, 96, 72 and 48 hours
+        self.assertEqual(result["document"]["quality"]["customer_releases"], 2)
+        self.assertEqual(m.validate(result["document"], m.load_schema(), m.load_schema()), [])
+
+    def test_a_stop_point_nobody_set_up_has_no_source(self):
+        # SPEC: AC-TV-02
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            self.history(repo)
+            result = self.collect(repo)
+        readings = result["document"]["readings"]
+        for measure in ("time-to-version", "time-to-customer"):
+            self.assertEqual(reading(readings, measure, "rolling-30d")["status"], "no_source")
+        self.assertEqual(reading(readings, "change-lead-time", "rolling-30d")["status"], "ok")
+
+    def test_a_pipeline_records_versions_and_customer_releases(self):
+        # SPEC: AC-TC-01
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            shas = {}
+            for day in range(1, 8):
+                shas[day] = repo.commit(f"PAY-{day} change", f"2026-12-{day:02d}T10:00:00Z")
+            repo.config(stages={"version": {"source": "recorded"}, "customer": {"source": "recorded"}})
+            for day in range(1, 8):
+                self.assertEqual(m.main(["--local", "--root", str(repo.path), "record-release", "--stage", "version",
+                                         "--ref", f"build-{day}", "--sha", shas[day],
+                                         "--at", f"2026-12-{day:02d}T11:00:00Z"]), 0)
+            self.assertEqual(m.main(["--local", "--root", str(repo.path), "record-release", "--stage", "customer",
+                                     "--ref", "store-1", "--of", "build-7", "--at", "2026-12-08T10:00:00Z"]), 0)
+            os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+            try:
+                result = m.collect(repo.path)
+            finally:
+                os.environ.pop("SLOOP_MEASURES_NOW", None)
+        readings = result["document"]["readings"]
+        version = reading(readings, "time-to-version", "rolling-30d")
+        self.assertEqual((version["n"], version["value"]), (6, 1.0))
+        customer = result["events"]["customer:store-1"]
+        self.assertEqual(customer["sha"], shas[7])
+        self.assertIn("build-7", customer["links"])
+
+    def test_handover_lines_name_their_stop_point(self):
+        # SPEC: AC-TC-02
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs" / "handovers").mkdir(parents=True)
+            (root / "docs" / "handovers" / "r.md").write_text(
+                '<!-- sloop-release: {"release": "2026.12.1", "at": "2026-12-01T10:00:00Z", "sha": "a46dfdc"} -->\n'
+                '<!-- sloop-release: {"release": "2026.12.1-ga", "at": "2026-12-04T10:00:00Z", "sha": "a46dfdc", '
+                '"stage": "customer"} -->\n', encoding="utf-8")
+            production = m.deployments_from_handovers(root, "docs/handovers/*.md")
+            customer = m.deployments_from_handovers(root, "docs/handovers/*.md", "customer")
+        self.assertEqual([d["ref"] for d in production], ["2026.12.1"])
+        self.assertEqual([d["ref"] for d in customer], ["2026.12.1-ga"])
+
+
 class DeploymentFrequency(unittest.TestCase):
     def test_per_week_over_a_covered_period(self):
         # SPEC: AC-DF-01

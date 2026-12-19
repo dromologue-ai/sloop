@@ -33,7 +33,7 @@ Guided, Standard or Lean and gives a reason in one clause. It is read off the
 change record, or off the commit message in Lean. The gate passes or it does
 not; there is no partial credit.
 
-Across changes none of the eight measures lists this move as evidence, so the
+Across changes none of the ten measures lists this move as evidence, so the
 gate is the only reading. A team that runs changes at Lean when they needed
 Guided's clarification may see it later in [rework
 rate](../measures/rework-rate.md), but that measure cannot tell this cause from

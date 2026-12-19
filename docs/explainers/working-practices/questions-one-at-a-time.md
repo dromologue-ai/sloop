@@ -26,7 +26,7 @@ answers it produces are checked by [S-specify-03](../practices/S-specify-03.md):
 the specification carries none of the six under-specification smells, and every
 answer is written into it.
 
-Across changes none of the eight measures lists S-specify-03 as evidence. The
+Across changes none of the ten measures lists S-specify-03 as evidence. The
 gate is the reading.
 
 Source: [sloop-specify](../../../skills/sloop-specify/SKILL.md), Clarify.

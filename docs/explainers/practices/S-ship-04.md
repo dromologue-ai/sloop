@@ -30,6 +30,8 @@ time](../measures/failed-deployment-recovery-time.md) lists this move as
 evidence. A release instrumented in advance shows its own failure quickly, and
 the time from a failed deployment to its recovery is shorter when the team can
 see what went wrong. Recovery time is read against [change failure
-rate](../measures/change-failure-rate.md).
+rate](../measures/change-failure-rate.md). [Time to
+customer](../measures/time-to-customer.md) lists this move too: the signal an
+instrumented release collects only arrives once customers have the change.
 
 Source: [sloop-ship](../../../skills/sloop-ship/SKILL.md), principle 2.

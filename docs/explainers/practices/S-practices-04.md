@@ -27,7 +27,7 @@ carries the date it was added and what showed it was needed, and that none was
 switched off after the close. It is read off the practice selection and the
 change record.
 
-Across changes none of the eight measures lists this move as evidence. The gate
+Across changes none of the ten measures lists this move as evidence. The gate
 is the reading. A team that counts late additions per period learns how well
 Scope's inference is working.
 

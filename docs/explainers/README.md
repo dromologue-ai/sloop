@@ -9,7 +9,7 @@ out of date.
 Every practice is measured in two ways. On each change, its gate is a record
 check that passes or fails, read off a named artefact such as the Scope
 artefact, the plan or the release record. Across many changes, some practices
-are also read by one or more of the eight delivery measures, whose definitions
+are also read by one or more of the ten delivery measures, whose definitions
 list the practices whose lapse they would show. Where no measure lists a
 practice, the page says so, and the gate is the only reading.
 
@@ -24,8 +24,8 @@ The numbered practices are the moves each skill states, identified
 | [S-method-02](practices/S-method-02.md) | One specification style from end to end | none |
 | [S-method-03](practices/S-method-03.md) | Identifiers are never renumbered | none |
 | [S-method-04](practices/S-method-04.md) | Every change is a delta against the living specification | none |
-| [S-method-05](practices/S-method-05.md) | One change in flight, starting in the specification | cycle time, change lead time, deployment frequency |
-| [S-method-06](practices/S-method-06.md) | The verdict is written as the next Scope | deployment frequency |
+| [S-method-05](practices/S-method-05.md) | One change in flight, starting in the specification | cycle time, time to version, change lead time, deployment frequency |
+| [S-method-06](practices/S-method-06.md) | The verdict is written as the next Scope | deployment frequency, time to customer |
 | [S-method-07](practices/S-method-07.md) | A change to a skill runs the same loop | none |
 | [S-method-08](practices/S-method-08.md) | Each step runs its working disciplines, on the record | none |
 | [S-scope-01](practices/S-scope-01.md) | A hypothesis that can be shown wrong | none |
@@ -54,9 +54,9 @@ The numbered practices are the moves each skill states, identified
 | [S-ship-01](practices/S-ship-01.md) | Unspecified behaviour is added as a delta or removed | none |
 | [S-ship-02](practices/S-ship-02.md) | The enforced layer runs before release | change failure rate, rework rate, releases shipped past a failed check |
 | [S-ship-03](practices/S-ship-03.md) | The advisory pass reports and blocks nothing | none |
-| [S-ship-04](practices/S-ship-04.md) | The release is instrumented before it goes | failed deployment recovery time |
+| [S-ship-04](practices/S-ship-04.md) | The release is instrumented before it goes | failed deployment recovery time, time to customer |
 | [S-ship-05](practices/S-ship-05.md) | The verdict is recorded and written as the next Scope | none |
-| [S-ship-06](practices/S-ship-06.md) | What is filed is a complete bundle | none |
+| [S-ship-06](practices/S-ship-06.md) | What is filed is a complete bundle | time to version |
 | [S-ship-07](practices/S-ship-07.md) | Every behaviour is written after a test seen to fail | change failure rate |
 | [S-ship-08](practices/S-ship-08.md) | Root cause before the fix | rework rate, failed deployment recovery time |
 | [S-ship-09](practices/S-ship-09.md) | Reviewed by somebody who did not build it | change failure rate |
@@ -106,7 +106,9 @@ is improved at another's cost.
 | Measure | Reads | Dimension | Read against |
 |---|---|---|---|
 | [Cycle time](measures/cycle-time.md) | days from work started to production | throughput | change failure rate |
-| [Change lead time](measures/change-lead-time.md) | hours from commit to production | throughput | rework rate |
+| [Time to version](measures/time-to-version.md) | hours from commit to a released version | throughput | releases shipped past a failed check |
+| [Change lead time](measures/change-lead-time.md) | hours from commit to production with full CI passed | throughput | rework rate |
+| [Time to customer](measures/time-to-customer.md) | hours from commit to a release to customers | throughput | change failure rate |
 | [Deployment frequency](measures/deployment-frequency.md) | production deployments per week | throughput | change failure rate |
 | [Failed deployment recovery time](measures/failed-deployment-recovery-time.md) | hours from a failed deployment to its recovery | throughput | change failure rate |
 | [Change failure rate](measures/change-failure-rate.md) | share of deployments that failed | instability | |
@@ -114,7 +116,7 @@ is improved at another's cost.
 | [Releases shipped past a failed check](measures/releases-past-failed-check.md) | share of deployments whose commit had a failed check | assurance | deployment frequency |
 | [Obligations discharged](measures/obligations-discharged.md) | share of selected obligations whose check passed at release | assurance | change lead time |
 
-Thirteen of the forty-one practices that govern a change are listed by a
+Fourteen of the forty-one practices that govern a change are listed by a
 measure; the six measures practices govern the measures themselves. The
 measures read the flow and stability of delivery, so the practices about the
 reasoning inside one change, such as a hypothesis that can be shown wrong, are

@@ -2,13 +2,13 @@
 name: sloop-measures
 description: >
   Measuring how well delivery runs across many changes, from records the
-  team already keeps: cycle time, change lead time, deployment frequency,
+  team already keeps: cycle time, time to version, change lead time to
+  production with full CI passed, time to customer, deployment frequency,
   change failure rate, rework rate, failed deployment recovery time, releases
   shipped past a failed check, and obligations discharged, tied together by a
-  Skill-O ontology. Every figure is computed by a script from dated events read
-  out of git, the deployment record, the CI checks, the work tracker and the
-  incident record, and is written to a JSON file in the repository that is
-  updated on a schedule. Works in any repository, with or without the rest of
+  Skill-O ontology. A script computes every figure from dated events read
+  out of git, release and deployment records, CI checks, the work tracker and
+  incidents, into a JSON file in the repository updated on a schedule. Works in any repository, with or without the rest of
   the S Loop. States six moves, each with its gate. Load when a team
   asks how its delivery is going, when the measures are being set up in a
   repository, when the measures file is stale, failing or missing, when a
@@ -17,10 +17,10 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.3.0"
+  version: "2.4.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.0.0"
+  ontology-version: "1.1.0"
   skill-o: "1.2"
 ---
 
@@ -37,7 +37,9 @@ which this skill reads as a deployment, is in
 | Measure | Reads | Needs |
 |---|---|---|
 | Cycle time | days from work started to production | git, deployments, a work tracker |
-| Change lead time | hours from commit to production | git and deployments |
+| Time to version | hours from commit to a released version | git and a version signal: tags, the build pipeline or handovers |
+| Change lead time | hours from commit to production with full CI passed | git and deployments; check results where known |
+| Time to customer | hours from commit to a release to customers | git and a customer release signal: tags, the release pipeline or handovers |
 | Deployment frequency | production deployments per week | deployments |
 | Change failure rate | share of deployments that failed | deployments; reverts and hotfixes from git, or recorded failures |
 | Rework rate | share of deployments that were unplanned | deployments and git |
@@ -59,7 +61,8 @@ checked.
 **Used alone.** None of this needs the other S Loop skills. A repository that
 keeps no obligations reads that measure as "no source", and a repository with
 no work tracker reads cycle time the same way; every other measure is read from
-git and the deployment record. Where a move such as `S-ship-02` is named, read
+git and the deployment record. Time to version and time to customer read
+"no source" until the team says how each is signalled. Where a move such as `S-ship-02` is named, read
 it as the practice it describes, in the ontology's label for it. The install
 skill, [`../sloop-measures-install/SKILL.md`](../sloop-measures-install/SKILL.md),
 sets all of it up in one step.

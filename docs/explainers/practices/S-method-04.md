@@ -31,7 +31,7 @@ On each change the gate checks that the change carries a delta, and that after
 the merge the specification describes the system as it now behaves. It is read
 off the delta block, or `changes/<change-id>/` in Guided and Standard.
 
-Across changes none of the eight measures lists this move as evidence. Work
+Across changes none of the ten measures lists this move as evidence. Work
 built against a specification that no longer matches the system is more likely
 to need an unplanned deployment, so a lapse may show in [rework
 rate](../measures/rework-rate.md), but only the gate isolates this cause.

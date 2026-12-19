@@ -11,10 +11,10 @@ description: >
   this one governs all four, and the course for all seven is in PLAN.md here.
 license: CC-BY-4.0
 metadata:
-  version: "2.3.0"
+  version: "2.3.1"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.0.0"
+  ontology-version: "1.1.0"
   skill-o: "1.2"
 ---
 

@@ -30,7 +30,7 @@ least two real options with their costs and the choice, or one with the reason
 no other fits, and a dated self-review covering the four checks above. It is
 read off the plan.
 
-Across changes none of the eight measures lists this move as evidence. The gate
+Across changes none of the ten measures lists this move as evidence. The gate
 is the reading. This move holds the working practices of [approaches
 compared](../working-practices/approaches-compared.md) and, where the selection
 calls for one, the [second reader of the

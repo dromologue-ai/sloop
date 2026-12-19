@@ -23,7 +23,7 @@ On each change the gate checks that every criterion describing conditional
 behaviour carries the three clauses and that each maps onto a test's arrange,
 act and assert. It is read off the specification.
 
-Across changes none of the eight measures lists this move as evidence. The gate
+Across changes none of the ten measures lists this move as evidence. The gate
 is the reading.
 
 Source: [sloop-specify](../../../skills/sloop-specify/SKILL.md), principle 2.

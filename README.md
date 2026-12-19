@@ -36,7 +36,7 @@ releasing are weighted differently step by step, not owned one per step.
 | [sloop-specify](skills/sloop-specify/SKILL.md) | Declare intent, clarify what two readers could read two ways, and bind every criterion to a check |
 | [sloop-ship](skills/sloop-ship/SKILL.md) | Implement test first, validate, release instrumented, read the verdict, and draft the delta that opens the next Scope |
 | [sloop-practices](skills/sloop-practices/SKILL.md) | Choose which working practices a change runs: inferred at Scope, validated at Scaffold |
-| [sloop-measures](skills/sloop-measures/SKILL.md) | Measure how well delivery runs across many changes, eight measures computed from the team's own records into one shared file on the remote |
+| [sloop-measures](skills/sloop-measures/SKILL.md) | Measure how well delivery runs across many changes, ten measures computed from the team's own records into one shared file on the remote, including the time to a version, to production and to customers |
 | [sloop-measures-install](skills/sloop-measures-install/SKILL.md) | Set the measures up in any repository in one step, with or without the rest of the S Loop |
 
 Each step carries its working disciplines in its own text, so a step copied
@@ -80,14 +80,23 @@ each step are in [commands.md](skills/sloop-method/references/commands.md).
 
 The six method skills govern one change; the measures read delivery across
 many. They work in any git repository, whether or not the team runs the S Loop.
-Eight measures are defined once, in vendor-neutral terms: cycle time, change
-lead time, deployment frequency, change failure rate, rework rate, failed
-deployment recovery time, releases shipped past a failed check, and
-obligations discharged. A small Python script, using only the standard
-library, computes every figure from dated events read out of git, the
-deployment record, the CI check results, the work tracker and the incident
-record. A measure whose source is missing reads "no source" rather than a
-number nobody can stand behind, and a measurement never blocks a change.
+Ten measures are defined once, in vendor-neutral terms: cycle time, time to
+version, change lead time, time to customer, deployment frequency, change
+failure rate, rework rate, failed deployment recovery time, releases shipped
+past a failed check, and obligations discharged. A small Python script, using
+only the standard library, computes every figure from dated events read out of
+git, the release and deployment records, the CI check results, the work
+tracker and the incident record. A measure whose source is missing reads "no
+source" rather than a number nobody can stand behind, and a measurement never
+blocks a change.
+
+"Shipped" means different things to different people, so the measures keep
+three stop points apart, each with its own signal that the team sets up: a
+version is released (time to version), the change is in production with its
+full CI passed (change lead time), and it is released to customers (time to
+customer). Each can be read from tags of its own pattern, recorded by a step in
+the build or release pipeline, or written in the release handover, and the
+installer asks which. The gaps between the three show where a change waits.
 
 The quickest route is the install skill. Install the two measures skills where
 your agent reads skills, open the repository you want measured, and ask the
@@ -151,7 +160,7 @@ pass `--skills-dir` to choose another.
 Every skill is compatible with [Skill-O](https://skill-ontology.ai/) 1.2, the
 open standard for declaring what a skill is about in a formal ontology. All
 eight carry the same ontology, the S Loop ontology
-(`https://dromologue.ai/ns/sloop#`, version 1.0.0), and because they share its
+(`https://dromologue.ai/ns/sloop#`, version 1.1.0), and because they share its
 IRI and major version, Skill-O treats them as one practice: a set of skills
 that agree on what the things they talk about are.
 
@@ -184,7 +193,7 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 2.3.0. Dromologue maintains the S Loop in its own source and
+This is S Loop 2.4.0. Dromologue maintains the S Loop in its own source and
 publishes each release here. The version is in each skill's front matter.
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 Every pull request needs the maintainer's approval before it merges.

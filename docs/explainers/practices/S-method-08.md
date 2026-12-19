@@ -30,7 +30,7 @@ selection, states that the selected practices ran, names each one set aside
 with its reason and approver, and cites fresh output for every claim of
 passing. It is read off the change record, or the commit message in Lean.
 
-Across changes none of the eight measures lists this move itself, but several
+Across changes none of the ten measures lists this move itself, but several
 list the disciplines it records: [change failure
 rate](../measures/change-failure-rate.md) is evidence for test first and for
 review by somebody who did not build it, [rework rate](../measures/rework-rate.md)

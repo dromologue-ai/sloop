@@ -32,7 +32,7 @@ selection, with every conditional practice marked on, reduced or off and the
 signal that decided it. It is read off the Scope artefact, or the change record
 in Lean.
 
-Across changes none of the eight measures lists this move as evidence. A
+Across changes none of the ten measures lists this move as evidence. A
 selection that switches off practices a change needed may show in [change
 failure rate](../measures/change-failure-rate.md) or [rework
 rate](../measures/rework-rate.md), and the selection tables are where the cause

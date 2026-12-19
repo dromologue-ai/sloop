@@ -80,6 +80,54 @@ A handover line may also carry `"unplanned": true`, for a release made to fix or
 undo something in production, and `"checks": "passed"` or `"failed"`, for
 whether every required check on the deployed commit had passed.
 
+A deployment counts as the change reaching production with its full CI passed
+only when its check result is not failed (see [Check results](#check-results)).
+Set `"require_passed_checks": false` under `deployments` to count every
+deployment whatever its checks.
+
+## The three stop points
+
+Change lead time stops at production. Two more stop points sit either side of
+it, each with its own signal, and each is off until the team sets it up:
+
+| Stop point | Configuration | Measure |
+|---|---|---|
+| A version is released | `stages.version` | time to version |
+| In production, full CI passed | `deployments` | change lead time |
+| Released to customers | `stages.customer` | time to customer |
+
+Each of `stages.version` and `stages.customer` takes one source:
+
+- **`tags`.** Each tag matching the stage's `tag_pattern` marks the stop point
+  at the tag's date. Use a pattern that tells the stages apart, for example
+  `v*` for versions, `deploy-*` for production and `ga-*` for customer
+  releases. Where the same tags mark two stop points, give both the same
+  pattern: the two readings then match, which is itself a finding.
+- **`recorded`.** The pipeline step that publishes a version, or releases to
+  customers, records it as it happens:
+
+  ```text
+  python3 <skill>/scripts/measures.py record-release --stage version --ref 1.4.0 --sha "$COMMIT"
+  python3 <skill>/scripts/measures.py record-release --stage customer --ref store-2026-12-08 --of 1.4.0
+  ```
+
+  A customer release may name the version it released with `--of` instead of
+  a commit. The steps are at the foot of
+  [workflow-example.yml](workflow-example.yml).
+- **`handovers`.** Ship's handover carries one more `sloop-release` line with
+  `"stage": "version"` or `"stage": "customer"`. A line with no stage is a
+  production deployment.
+
+Set them when initialising, for example:
+
+```text
+python3 <skill>/scripts/measures.py init --tag-pattern 'deploy-*' \
+  --version-source tags --version-tag-pattern 'v*' \
+  --customer-source recorded
+```
+
+or edit `stages` in `measures/config.json`. The installer asks for each.
+
 Work item keys are joined to deployments through commit messages, so put the
 key in each commit or squash-merge title. The status report gives the share of
 deployments with no key; a high share means the cycle time is being read from

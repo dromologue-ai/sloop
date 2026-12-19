@@ -2,9 +2,14 @@
   "config_version": "1.0.0",
   "deployments": {
     "source": "tags",
-    "tag_pattern": "v*",
+    "tag_pattern": "deploy-*",
     "handover_glob": "docs/handovers/*.md",
-    "environment": "production"
+    "environment": "production",
+    "require_passed_checks": true
+  },
+  "stages": {
+    "version": { "source": "tags", "tag_pattern": "v*", "handover_glob": "" },
+    "customer": { "source": "recorded", "tag_pattern": "", "handover_glob": "" }
   },
   "work_items": {
     "source": "jira",

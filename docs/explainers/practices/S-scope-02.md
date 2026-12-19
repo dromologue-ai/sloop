@@ -23,7 +23,7 @@ the hypothesis is lost under extra work. Disputes about whether a feature was
 On each change the gate checks that the Scope artefact carries an in and out
 boundary and that the out half is not empty. It is read off the Scope artefact.
 
-Across changes none of the eight measures lists this move as evidence. A change
+Across changes none of the ten measures lists this move as evidence. A change
 whose boundary was never stated tends to grow, and larger changes lengthen
 [cycle time](../measures/cycle-time.md), but that measure cannot separate this
 cause from others. The gate is the reading.

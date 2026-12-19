@@ -31,7 +31,7 @@ out. It is read off the `definitions` block of `measures/measures.json`, the
 skill's `references/definitions.md`, and the measures in the S Loop ontology
 the skill carries.
 
-All eight measures meet this gate as shipped; the [index](../README.md#the-measures)
+All ten measures meet this gate as shipped; the [index](../README.md#the-measures)
 lists them.
 
 Source: [sloop-measures](../../../skills/sloop-measures/SKILL.md), principles 3

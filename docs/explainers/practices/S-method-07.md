@@ -30,7 +30,7 @@ specification and a verdict, with the scenario run before and after the edit.
 It is read off the skill's change record and its history. The repository's
 contributing guide applies the same rule to pull requests.
 
-Across changes none of the eight measures lists this move as evidence. The
+Across changes none of the ten measures lists this move as evidence. The
 measures apply to a repository of skills as they do to an application, so a
 skills repository that collects its own [change failure
 rate](../measures/change-failure-rate.md) would see skill edits that had to be

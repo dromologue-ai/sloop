@@ -26,7 +26,7 @@ with the signal that decided. Its gate is
 part naming at least two real options with their costs and the choice, or one
 with the reason no other fits.
 
-Across changes none of the eight measures lists S-scaffold-08 as evidence. The
+Across changes none of the ten measures lists S-scaffold-08 as evidence. The
 gate is the reading.
 
 Source: [sloop-scaffold](../../../skills/sloop-scaffold/SKILL.md), writing the

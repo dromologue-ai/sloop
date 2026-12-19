@@ -31,7 +31,7 @@ unreachable the validation is recorded as not passed, with who it is owed by,
 and never signed by the builder. It is read off the practice selection and the
 obligations file.
 
-Across changes none of the eight measures lists this move as evidence. The gate
+Across changes none of the ten measures lists this move as evidence. The gate
 is the reading.
 
 Source: [sloop-practices](../../../skills/sloop-practices/SKILL.md), principle 3.

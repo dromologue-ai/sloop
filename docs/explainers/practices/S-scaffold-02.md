@@ -27,7 +27,7 @@ On each change the gate checks that `obligations.md` names a proposer and a
 confirmer who are different people, or records the gate as not passed with who
 is owed the confirmation. It is read off the obligations file.
 
-Across changes none of the eight measures lists this move as evidence. The gate
+Across changes none of the ten measures lists this move as evidence. The gate
 is the reading.
 
 Source: [sloop-scaffold](../../../skills/sloop-scaffold/SKILL.md), principle 2.

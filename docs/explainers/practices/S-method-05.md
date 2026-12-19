@@ -35,6 +35,7 @@ the clock from in progress to production. [Change lead
 time](../measures/change-lead-time.md) and [deployment
 frequency](../measures/deployment-frequency.md) read the same lapse from the
 commit and release side: large batches mean longer lead times and fewer
-releases.
+releases. [Time to version](../measures/time-to-version.md) reads it at the
+first stop point, when the change is put into a version.
 
 Source: [sloop-method](../../../skills/sloop-method/SKILL.md), principle 4.

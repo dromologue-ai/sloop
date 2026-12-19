@@ -1,7 +1,7 @@
 # The S Loop ontology
 
 One ontology for the whole S Loop, at `https://dromologue.ai/ns/sloop#`,
-version 1.0.0, under CC BY 4.0. Every S Loop skill carries an identical copy in
+version 1.1.0, under CC BY 4.0. Every S Loop skill carries an identical copy in
 its own `ontology/` folder and names it in its `SKILL.md` metadata, so the
 skills form one practice in the [Skill-O](https://skill-ontology.ai/) 1.2
 sense: skills that share an ontology's address and major version, and so read
@@ -48,7 +48,7 @@ runs it with `--check` and fails if any copy has drifted.
 | Proposer, Confirmer, Reviewer | role (yellow) | The ways people take part; the records never name who plays them |
 | Criterion, Check, Artefact | thing (green) | Kept one by one; an artefact specialises `prov:Entity` |
 | Obligation | description (blue) | A duty, OB-NN, read out of the constitution |
-| Measure, Event type | description (blue) | The eight measures and the twelve kinds of dated event they read |
+| Measure, Event type | description (blue) | The ten measures and the fourteen kinds of dated event they read |
 
 ## Taxonomy
 
