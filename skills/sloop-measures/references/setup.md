@@ -157,6 +157,25 @@ python3 <skill>/scripts/measures.py rdf > readings.ttl
 skill-o check <skill> readings.ttl
 ```
 
+The readings are named under `urn:sloop-measures:<date>:` unless you give
+`--base`. Where you publish them, pass your own address, for example
+`--base https://measures.example.org/shop/`, so each reading has an address
+you control.
+
+## Hosting the ontology
+
+The ontology's address is specific to whoever hosts it. Its name,
+`https://dromologue.ai/ns/sloop#`, is an identifier: it is what makes the
+skills one Skill-O practice, so keep it unchanged in every skill and every
+record. Nothing needs it to resolve. Every skill carries its own copy in
+`ontology/`, and the validator and `measures.py rdf` read that copy.
+
+A team that wants the ontology readable on the web publishes the `ontology/`
+folder at an address of its own, such as `https://example.org/ontology/sloop/`,
+and points to that address in its own documentation and catalogues. The files
+are the same wherever they are hosted, so records written against one copy
+check against any other.
+
 ## Secrets
 
 No credential is ever written to the repository, the measures file, the event

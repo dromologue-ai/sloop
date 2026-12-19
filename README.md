@@ -171,7 +171,11 @@ time measure has a clock. Worked examples that keep and break each rule are in
 The measures write their readings as records of that ontology with
 `measures.py rdf`, so the figures can be checked against the same rules
 (`skill-o check skills/sloop-measures readings.ttl`) and joined to anything else
-described in its terms. To validate the skills yourself:
+described in its terms. The ontology's name stays the same everywhere, but
+the address it is served from is specific to whoever hosts it: publish the
+`ontology/` folder wherever suits you, as
+[setup.md](skills/sloop-measures/references/setup.md#hosting-the-ontology)
+explains. To validate the skills yourself:
 
 ```sh
 pip install skill-o==1.2.0
