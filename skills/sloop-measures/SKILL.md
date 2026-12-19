@@ -19,7 +19,7 @@ license: CC-BY-4.0
 metadata:
   version: "2.3.0"
   kind: measure
-  ontology: "https://dromologue.ai/ns/sloop-measures#"
+  ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.0.0"
   skill-o: "1.2"
 ---
@@ -45,11 +45,12 @@ which this skill reads as a deployment, is in
 | Releases shipped past a failed check | share of deployments whose commit had a failed check | CI check results |
 | Obligations discharged | share of selected obligations whose check passed at release | the release handover's obligations line, or recordings |
 
-They are tied together by the ontology in [`ontology/`](ontology/ontology.ttl),
-written to the [Skill-O](https://skill-ontology.ai/) open standard: each measure
-names the events it is computed from, the dimension it reads (throughput,
-instability or assurance), the moves it is evidence for, and the measure it is
-read against. When this skill writes or reads records about the measures, it
+They are tied together by the S Loop ontology in
+[`ontology/`](ontology/ontology.ttl), written to the
+[Skill-O](https://skill-ontology.ai/) open standard and carried unchanged by
+every S Loop skill, so the skills form one practice: each measure names the
+events it is computed from, the dimension it reads (throughput, instability or
+assurance), the moves it is evidence for, and the measure it is read against. When this skill writes or reads records about the measures, it
 uses that ontology's terms: `measures.py rdf` writes the readings in them, and
 `skill-o check` checks them against the shapes in `ontology/shapes.ttl` where
 the validator is installed. Where it is not, say that the records were not

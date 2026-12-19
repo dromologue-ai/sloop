@@ -1,0 +1,12 @@
+# Planted fault: a release nobody but its builder looked at, with no reviewer named.
+@prefix sloop: <https://dromologue.ai/ns/sloop#> .
+@prefix so: <https://skill-ontology.ai/ns#> .
+@prefix ex: <https://example.org/records/> .
+
+ex:it so:breaks sloop:ReleaseRule .
+
+ex:it a sloop:ReleaseRecord ;
+    sloop:ofChange ex:change ; sloop:verdict sloop:Unsettled .
+ex:change a sloop:Change ;
+    sloop:hypothesis "Members will renew online if reminded." ; sloop:killCondition "No rise in a month." ;
+    sloop:tier sloop:Standard ; sloop:specificationStyle sloop:StyleA .

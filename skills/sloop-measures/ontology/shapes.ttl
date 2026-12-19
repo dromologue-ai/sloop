@@ -1,135 +1,323 @@
-# The rules a measure and a reading must keep, in SHACL Core. They state the
-# measures skill's gates where a record can show them: S-measures-01 (a
-# measure names its kind, events, population and minimum), S-measures-04
-# (every reading names the definition version it was read under),
-# S-measures-05 (a reading that cannot be read carries no value) and
-# S-measures-06 (every measure names the moves it is evidence for).
+# The rules S Loop records must meet, in SHACL Core.
+#
+# Each team rule states a gate a record can show, and names the move it comes
+# from. The archetypes' usual rules are attached as warnings to the record
+# classes, as the build-an-ontology method asks; the loop's catalogue (steps,
+# skills, moves, practices, measures, event types) is defined in the ontology
+# itself and checked by its own rules below.
 
-@prefix sm:   <https://dromologue.ai/ns/sloop-measures#> .
-@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
-@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
-@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix sloop: <https://dromologue.ai/ns/sloop#> .
+@prefix arc:   <https://dromologue.ai/ns/archetypes#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:   <http://www.w3.org/2001/XMLSchema#> .
+@prefix sh:    <http://www.w3.org/ns/shacl#> .
 
-sm:MeasureShape a sh:NodeShape ;
-    sh:targetClass sm:Measure ;
+# ---------------------------------------------------------------------------
+# The archetypes' usual rules, as warnings
+
+sloop:ChangeUsual a sh:NodeShape ; sh:targetClass sloop:Change ; sh:severity sh:Warning ;
+    sh:node arc:MomentIntervalUsual , arc:MomentIntervalTakesPart .
+sloop:ReleaseUsual a sh:NodeShape ; sh:targetClass sloop:ReleaseRecord ; sh:severity sh:Warning ;
+    sh:node arc:MomentIntervalUsual , arc:MomentIntervalTakesPart .
+sloop:ReadingUsual a sh:NodeShape ; sh:targetClass sloop:Reading ; sh:severity sh:Warning ;
+    sh:node arc:MomentIntervalUsual .
+sloop:StepUsual a sh:NodeShape ; sh:targetClass sloop:Step ; sh:severity sh:Warning ; sh:node arc:DescriptionUsual .
+sloop:SkillUsual a sh:NodeShape ; sh:targetClass sloop:Skill ; sh:severity sh:Warning ; sh:node arc:DescriptionUsual .
+sloop:MoveUsual a sh:NodeShape ; sh:targetClass sloop:Move ; sh:severity sh:Warning ; sh:node arc:DescriptionUsual .
+sloop:WorkingPracticeUsual a sh:NodeShape ; sh:targetClass sloop:WorkingPractice ; sh:severity sh:Warning ; sh:node arc:DescriptionUsual .
+sloop:ObligationUsual a sh:NodeShape ; sh:targetClass sloop:Obligation ; sh:severity sh:Warning ; sh:node arc:DescriptionUsual .
+sloop:MeasureUsual a sh:NodeShape ; sh:targetClass sloop:Measure ; sh:severity sh:Warning ; sh:node arc:DescriptionUsual .
+sloop:EventTypeUsual a sh:NodeShape ; sh:targetClass sloop:EventType ; sh:severity sh:Warning ; sh:node arc:DescriptionUsual .
+sloop:CriterionUsual a sh:NodeShape ; sh:targetClass sloop:Criterion ; sh:severity sh:Warning ; sh:node arc:PartyPlaceThingUsual .
+sloop:CheckUsual a sh:NodeShape ; sh:targetClass sloop:Check ; sh:severity sh:Warning ; sh:node arc:PartyPlaceThingUsual .
+sloop:ArtefactUsual a sh:NodeShape ; sh:targetClass sloop:Artefact ; sh:severity sh:Warning ; sh:node arc:PartyPlaceThingUsual .
+sloop:ProposerUsual a sh:NodeShape ; sh:targetClass sloop:Proposer ; sh:severity sh:Warning ; sh:node arc:RoleUsual .
+sloop:ConfirmerUsual a sh:NodeShape ; sh:targetClass sloop:Confirmer ; sh:severity sh:Warning ; sh:node arc:RoleUsual .
+sloop:ReviewerUsual a sh:NodeShape ; sh:targetClass sloop:Reviewer ; sh:severity sh:Warning ; sh:node arc:RoleUsual .
+sloop:ObligationDecisionUsual a sh:NodeShape ; sh:targetClass sloop:ObligationDecision ; sh:severity sh:Warning ;
+    sh:node arc:MomentIntervalDetailUsual .
+
+# ---------------------------------------------------------------------------
+# A change
+
+sloop:ChangeRule a sh:NodeShape ;
+    rdfs:label "A change states its tier, its style, its hypothesis and what would show it wrong" ;
+    sh:targetClass sloop:Change ;
     sh:property [
-        sh:path sm:measureId ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:path sloop:tier ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( sloop:Guided sloop:Standard sloop:Lean ) ;
+        sh:message "A change states exactly one tier: Guided, Standard or Lean (S-method-01)."
+    ] , [
+        sh:path sloop:specificationStyle ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( sloop:StyleA sloop:StyleB ) ;
+        sh:message "A change states exactly one specification style, A or B (S-method-02)."
+    ] , [
+        sh:path sloop:hypothesis ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "A change states one hypothesis about a customer or user need (S-scope-01)."
+    ] , [
+        sh:path sloop:killCondition ; sh:minCount 1 ; sh:datatype xsd:string ;
+        sh:message "A change states the outcome that would show its hypothesis wrong (S-scope-01)."
+    ] , [
+        sh:path sloop:proposedBy ; sh:disjoint sloop:confirmedBy ;
+        sh:message "A change's obligations are confirmed by somebody other than the pod that proposed them (S-scaffold-02)."
+    ] , [
+        sh:path sloop:runsPractice ; sh:class sloop:WorkingPractice ;
+        sh:message "A change runs only working practices the practices skill names."
+    ] .
+
+sloop:SpineIsOnRule a sh:NodeShape ;
+    rdfs:label "A change that names its practices runs the spine" ;
+    sh:targetClass sloop:Change ;
+    sh:or (
+        [ sh:property [ sh:path sloop:runsPractice ; sh:maxCount 0 ] ]
+        [ sh:property
+            [ sh:path sloop:runsPractice ; sh:hasValue sloop:EvidenceBeforeClaims ] ,
+            [ sh:path sloop:runsPractice ; sh:hasValue sloop:TestFirst ] ,
+            [ sh:path sloop:runsPractice ; sh:hasValue sloop:RootCauseBeforeTheFix ] ,
+            [ sh:path sloop:runsPractice ; sh:hasValue sloop:IndependentReview ] ]
+    ) ;
+    sh:message "The practices of the spine are on in every selection (S-practices-02)." .
+
+# ---------------------------------------------------------------------------
+# Criteria and checks
+
+sloop:CriterionRule a sh:NodeShape ;
+    rdfs:label "Every criterion is bound to a check" ;
+    sh:targetClass sloop:Criterion ;
+    sh:property [
+        sh:path sloop:criterionId ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^(AC-[A-Z]+-[0-9]+|C-[a-z0-9-]+-[0-9]{3})$" ;
+        sh:message "A criterion has one identifier, AC-XXX-NN or C-area-NNN (S-method-03)."
+    ] , [
+        sh:path sloop:boundTo ; sh:minCount 1 ; sh:class sloop:Check ;
+        sh:message "Every criterion is bound by marker to a check (S-specify-04)."
+    ] , [
+        sh:path sloop:criterionOf ; sh:maxCount 1 ; sh:class sloop:Change ;
+        sh:message "A criterion belongs to at most one change."
+    ] .
+
+sloop:CheckRule a sh:NodeShape ;
+    rdfs:label "A check is trusted only once it has been seen red" ;
+    sh:targetClass sloop:Check ;
+    sh:property [
+        sh:path sloop:seenRed ; sh:minCount 1 ; sh:maxCount 1 ; sh:hasValue true ;
+        sh:message "A check is shown to go red on a seeded violation before it is trusted (S-scaffold-05)."
+    ] , [
+        sh:path sloop:marker ; sh:minCount 1 ;
+        sh:message "A check carries the marker that binds it to what it judges (S-specify-04)."
+    ] , [
+        sh:path sloop:enforces ; sh:class sloop:Obligation ;
+        sh:message "A check enforces only obligations."
+    ] .
+
+# ---------------------------------------------------------------------------
+# Obligations
+
+sloop:ObligationRule a sh:NodeShape ;
+    sh:targetClass sloop:Obligation ;
+    sh:property [
+        sh:path sloop:obligationId ; sh:minCount 1 ; sh:maxCount 1 ; sh:pattern "^OB-[0-9]+$" ;
+        sh:message "An obligation has one identifier, OB-NN."
+    ] .
+
+sloop:ObligationDecisionRule a sh:NodeShape ;
+    rdfs:label "Each applying obligation is selected or excluded for a change" ;
+    sh:targetClass sloop:ObligationDecision ;
+    sh:property [
+        sh:path sloop:forChange ; sh:minCount 1 ; sh:maxCount 1 ; sh:class sloop:Change ;
+        sh:message "An obligation decision is made for exactly one change."
+    ] , [
+        sh:path sloop:aboutObligation ; sh:minCount 1 ; sh:maxCount 1 ; sh:class sloop:Obligation ;
+        sh:message "An obligation decision is about exactly one obligation."
+    ] , [
+        sh:path sloop:decision ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( sloop:Selected sloop:Excluded ) ;
+        sh:message "An obligation is either selected or excluded (S-scaffold-01)."
+    ] .
+
+sloop:ExclusionAcceptedRule a sh:NodeShape ;
+    rdfs:label "An exclusion names who accepted it" ;
+    sh:targetClass sloop:ObligationDecision ;
+    sh:or (
+        [ sh:property [ sh:path sloop:decision ; sh:hasValue sloop:Selected ] ]
+        [ sh:property [ sh:path sloop:acceptedBy ; sh:minCount 1 ; sh:class sloop:Confirmer ] ]
+    ) ;
+    sh:message "An applying obligation left outside the selected set carries who accepted it; an exclusion with no name against it is an omission (S-scaffold-03)." .
+
+# ---------------------------------------------------------------------------
+# Artefacts and releases
+
+sloop:ArtefactRule a sh:NodeShape ;
+    sh:targetClass sloop:Artefact ;
+    sh:property [
+        sh:path sloop:artefactKind ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( sloop:Constitution sloop:SpecificationFile sloop:ObligationsFile sloop:PlanFile
+                sloop:CoverageMatrix sloop:Handover sloop:Lessons sloop:MeasuresFile ) ;
+        sh:message "An artefact is exactly one of the kinds the loop writes."
+    ] , [
+        sh:path sloop:path ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ;
+        sh:message "An artefact says where it is kept."
+    ] .
+
+sloop:ReleaseRule a sh:NodeShape ;
+    rdfs:label "A release is reviewed and records a verdict" ;
+    sh:targetClass sloop:ReleaseRecord ;
+    sh:property [
+        sh:path sloop:ofChange ; sh:minCount 1 ; sh:maxCount 1 ; sh:class sloop:Change ;
+        sh:message "A release is of exactly one change."
+    ] , [
+        sh:path sloop:reviewedBy ; sh:minCount 1 ; sh:class sloop:Reviewer ;
+        sh:message "A change is reviewed before release by somebody who did not build it (S-ship-09)."
+    ] , [
+        sh:path sloop:verdict ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( sloop:Supported sloop:Refuted sloop:Unsettled ) ;
+        sh:message "A release records one verdict read from real signal (S-ship-05)."
+    ] , [
+        sh:path sloop:opens ; sh:maxCount 1 ; sh:class sloop:Change ;
+        sh:message "A verdict opens at most one next change (S-method-06)."
+    ] .
+
+# ---------------------------------------------------------------------------
+# The catalogue
+
+sloop:SkillRule a sh:NodeShape ;
+    sh:targetClass sloop:Skill ;
+    sh:property [
+        sh:path sloop:skillName ; sh:minCount 1 ; sh:maxCount 1 ; sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:message "A skill has one name, as its SKILL.md and its folder give it."
+    ] , [
+        sh:path sloop:governs ; sh:class sloop:Step ;
+        sh:message "A skill governs only steps of the loop."
+    ] .
+
+sloop:MoveRule a sh:NodeShape ;
+    sh:targetClass sloop:Move ;
+    sh:property [
+        sh:path sloop:moveId ; sh:minCount 1 ; sh:maxCount 1 ; sh:pattern "^S-[a-z]+-[0-9]{2}$" ;
+        sh:message "A move has exactly one identifier of the form S-<skill>-NN."
+    ] , [
+        sh:path sloop:statedBy ; sh:minCount 1 ; sh:maxCount 1 ; sh:class sloop:Skill ;
+        sh:message "A move is stated by exactly one skill."
+    ] .
+
+sloop:EventTypeRule a sh:NodeShape ;
+    sh:targetClass sloop:EventType ;
+    sh:property [
+        sh:path sloop:eventName ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^[a-z_]+\\.[a-z_]+$" ;
+        sh:message "An event type has exactly one name, as the event files write it, such as deployment.succeeded."
+    ] .
+
+# ---------------------------------------------------------------------------
+# Measures and readings: the measures skill's gates
+
+sloop:MeasureRule a sh:NodeShape ;
+    rdfs:label "A measure is defined so two readers read it the same way" ;
+    sh:targetClass sloop:Measure ;
+    sh:property [
+        sh:path sloop:measureId ; sh:minCount 1 ; sh:maxCount 1 ;
         sh:datatype xsd:string ; sh:pattern "^[a-z0-9-]+$" ;
         sh:message "A measure has exactly one identifier of lowercase letters, digits and hyphens (S-measures-01)."
     ] , [
         sh:path rdfs:label ; sh:minCount 1 ;
         sh:message "A measure has a label a person can read (S-measures-01)."
     ] , [
-        sh:path sm:definitionVersion ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:path sloop:definitionVersion ; sh:minCount 1 ; sh:maxCount 1 ;
         sh:pattern "^[0-9]+\\.[0-9]+\\.[0-9]+$" ;
         sh:message "A measure's definition has exactly one semantic version (S-measures-04)."
     ] , [
-        sh:path sm:measureKind ; sh:minCount 1 ; sh:maxCount 1 ;
-        sh:in ( sm:Time sm:Rate sm:Count ) ;
+        sh:path sloop:measureKind ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( sloop:Time sloop:Rate sloop:Count ) ;
         sh:message "A measure is exactly one of a time, a rate or a count."
     ] , [
-        sh:path sm:dimension ; sh:minCount 1 ; sh:maxCount 1 ;
-        sh:in ( sm:Throughput sm:Instability sm:Assurance ) ;
+        sh:path sloop:dimension ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( sloop:Throughput sloop:Instability sloop:Assurance ) ;
         sh:message "A measure reads exactly one dimension: throughput, instability or assurance."
     ] , [
-        sh:path sm:unit ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:path sloop:unit ; sh:minCount 1 ; sh:maxCount 1 ;
         sh:message "A measure states the unit its readings are in."
     ] , [
-        sh:path sm:minimumEvidence ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:path sloop:minimumEvidence ; sh:minCount 1 ; sh:maxCount 1 ;
         sh:datatype xsd:integer ; sh:minInclusive 1 ;
         sh:message "A measure states the fewest records a reading may be made from (S-measures-05)."
     ] , [
-        sh:path sm:maximumAgeSeconds ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:path sloop:maximumAgeSeconds ; sh:minCount 1 ; sh:maxCount 1 ;
         sh:datatype xsd:integer ; sh:minInclusive 1 ;
         sh:message "A measure states how old its readings may be before they are stale (S-measures-05)."
     ] , [
-        sh:path sm:evidenceFor ; sh:minCount 1 ; sh:class sm:Move ;
+        sh:path sloop:evidenceFor ; sh:minCount 1 ; sh:class sloop:Move ;
         sh:message "A measure names at least one move whose lapse it would show (S-measures-06)."
     ] , [
-        sh:path sm:balancedBy ; sh:class sm:Measure ;
-        sh:message "A measure is balanced only by another measure."
+        sh:path sloop:balancedBy ; sh:class sloop:Measure ;
+        sh:message "A measure is read against another measure only."
     ] , [
-        sh:path [ sh:alternativePath ( sm:computedFrom sm:startsAt sm:stopsAt sm:countsOver ) ] ;
-        sh:class sm:EventType ;
-        sh:message "A measure is computed only from event types (S-measures-02)."
-    ] ;
+        sh:path sloop:computedFrom ; sh:minCount 1 ; sh:class sloop:EventType ;
+        sh:message "A measure is computed from event types only (S-measures-02)."
+    ] .
+
+sloop:TimeMeasureRule a sh:NodeShape ;
+    sh:targetClass sloop:Measure ;
     sh:or (
-        [ sh:property [ sh:path sm:measureKind ; sh:in ( sm:Rate sm:Count ) ] ]
-        [ sh:property [ sh:path sm:startsAt ; sh:minCount 1 ] , [ sh:path sm:stopsAt ; sh:minCount 1 ] ]
+        [ sh:property [ sh:path sloop:measureKind ; sh:in ( sloop:Rate sloop:Count ) ] ]
+        [ sh:property [ sh:path sloop:startsAt ; sh:minCount 1 ] , [ sh:path sloop:stopsAt ; sh:minCount 1 ] ]
     ) ;
     sh:message "A time measure names the event that starts its clock and the event that stops it (S-measures-01)." .
 
-sm:CountedMeasureShape a sh:NodeShape ;
-    sh:targetClass sm:Measure ;
+sloop:CountedMeasureRule a sh:NodeShape ;
+    sh:targetClass sloop:Measure ;
     sh:or (
-        [ sh:property [ sh:path sm:measureKind ; sh:in ( sm:Time ) ] ]
-        [ sh:property [ sh:path sm:countsOver ; sh:minCount 1 ] ]
+        [ sh:property [ sh:path sloop:measureKind ; sh:in ( sloop:Time ) ] ]
+        [ sh:property [ sh:path sloop:countsOver ; sh:minCount 1 ] ]
     ) ;
     sh:message "A rate or a count names the events it counts over (S-measures-01)." .
 
-sm:EventTypeShape a sh:NodeShape ;
-    sh:targetClass sm:EventType ;
+sloop:ReadingRule a sh:NodeShape ;
+    rdfs:label "A reading names its measure, period, definition version and status" ;
+    sh:targetClass sloop:Reading ;
     sh:property [
-        sh:path sm:eventName ; sh:minCount 1 ; sh:maxCount 1 ;
-        sh:pattern "^[a-z_]+\\.[a-z_]+$" ;
-        sh:message "An event type has exactly one name, as the event files write it, such as deployment.succeeded."
-    ] .
-
-sm:MoveShape a sh:NodeShape ;
-    sh:targetClass sm:Move ;
-    sh:property [
-        sh:path sm:moveId ; sh:minCount 1 ; sh:maxCount 1 ;
-        sh:pattern "^S-[a-z]+-[0-9]{2}$" ;
-        sh:message "A move has exactly one identifier of the form S-<skill>-NN."
-    ] .
-
-sm:ReadingShape a sh:NodeShape ;
-    sh:targetClass sm:Reading ;
-    sh:property [
-        sh:path sm:ofMeasure ; sh:minCount 1 ; sh:maxCount 1 ; sh:class sm:Measure ;
+        sh:path sloop:ofMeasure ; sh:minCount 1 ; sh:maxCount 1 ; sh:class sloop:Measure ;
         sh:message "A reading reads exactly one measure."
     ] , [
-        sh:path sm:period ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:path sloop:period ; sh:minCount 1 ; sh:maxCount 1 ;
         sh:pattern "^([0-9]{4}-[0-9]{2}|rolling-[0-9]+d)$" ;
         sh:message "A reading's period is a month, YYYY-MM, or a rolling window, rolling-Nd."
     ] , [
-        sh:path sm:readUnder ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:path sloop:readUnder ; sh:minCount 1 ; sh:maxCount 1 ;
         sh:pattern "^[0-9]+\\.[0-9]+\\.[0-9]+$" ;
         sh:message "A reading names the version of the definition it was read under (S-measures-04)."
     ] , [
-        sh:path sm:asOf ; sh:maxCount 1 ; sh:datatype xsd:date ;
+        sh:path sloop:asOf ; sh:maxCount 1 ; sh:datatype xsd:date ;
         sh:message "A reading has at most one as-of date."
     ] , [
-        sh:path sm:readingStatus ; sh:minCount 1 ; sh:maxCount 1 ;
-        sh:in ( sm:Readable sm:InsufficientEvidence sm:Stale sm:SourceFailed sm:NoSource ) ;
+        sh:path sloop:readingStatus ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( sloop:Readable sloop:InsufficientEvidence sloop:Stale sloop:SourceFailed sloop:NoSource ) ;
         sh:message "A reading has exactly one status from the reading statuses."
     ] , [
-        sh:path sm:evidenceCount ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:path sloop:evidenceCount ; sh:minCount 1 ; sh:maxCount 1 ;
         sh:datatype xsd:integer ; sh:minInclusive 0 ;
         sh:message "A reading says how many records it was made from, even when it cannot be read (S-measures-05)."
     ] , [
-        sh:path sm:value ; sh:maxCount 1 ; sh:datatype xsd:decimal ;
+        sh:path sloop:value ; sh:maxCount 1 ; sh:datatype xsd:decimal ;
         sh:message "A reading has at most one value, a decimal."
     ] , [
-        sh:path sm:median ; sh:maxCount 1 ; sh:datatype xsd:decimal ;
+        sh:path sloop:median ; sh:maxCount 1 ; sh:datatype xsd:decimal ;
         sh:message "A reading has at most one median."
     ] , [
-        sh:path sm:p85 ; sh:maxCount 1 ; sh:datatype xsd:decimal ;
+        sh:path sloop:p85 ; sh:maxCount 1 ; sh:datatype xsd:decimal ;
         sh:message "A reading has at most one 85th percentile."
     ] , [
-        sh:path sm:numerator ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ;
+        sh:path sloop:numerator ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ;
         sh:message "A rate's numerator is one whole number."
     ] , [
-        sh:path sm:denominator ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ;
+        sh:path sloop:denominator ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ;
         sh:message "A rate's denominator is one whole number."
     ] .
 
-sm:UnreadableHasNoValueShape a sh:NodeShape ;
-    sh:targetClass sm:Reading ;
+sloop:UnreadableHasNoValueRule a sh:NodeShape ;
+    sh:targetClass sloop:Reading ;
     sh:or (
-        [ sh:property [ sh:path sm:readingStatus ; sh:hasValue sm:Readable ] ]
-        [ sh:property [ sh:path sm:value ; sh:maxCount 0 ] ,
-                      [ sh:path sm:median ; sh:maxCount 0 ] ,
-                      [ sh:path sm:p85 ; sh:maxCount 0 ] ]
+        [ sh:property [ sh:path sloop:readingStatus ; sh:hasValue sloop:Readable ] ]
+        [ sh:property [ sh:path sloop:value ; sh:maxCount 0 ] ,
+                      [ sh:path sloop:median ; sh:maxCount 0 ] ,
+                      [ sh:path sloop:p85 ; sh:maxCount 0 ] ]
     ) ;
     sh:message "A reading that cannot be read carries no value: too little evidence is a finding, not a number (S-measures-05)." .

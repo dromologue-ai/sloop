@@ -630,15 +630,15 @@ class Ontology(unittest.TestCase):
         self.assertEqual(set(m.MEASURE_TERMS), {d["id"] for d in m.DEFINITIONS})
         for definition in m.DEFINITIONS:
             term = m.MEASURE_TERMS[definition["id"]]
-            block = text.split(f"sm:{term} a sm:Measure ;", 1)[1].split("\n\n", 1)[0]
-            self.assertIn(f'sm:measureId "{definition["id"]}"', block)
-            self.assertIn(f'sm:definitionVersion "{definition["version"]}"', block)
-            self.assertIn(f'sm:unit "{definition["unit"]}"', block)
-            self.assertIn(f'sm:measureKind sm:{definition["measure_kind"].capitalize()}', block)
-            self.assertIn(f'sm:minimumEvidence {definition["quality"]["min_evidence"]} ', block)
-            self.assertIn(f'sm:maximumAgeSeconds {definition["quality"]["max_age_seconds"]} ', block)
+            block = text.split(f"sloop:{term} a sloop:Measure ;", 1)[1].split("\n\n", 1)[0]
+            self.assertIn(f'sloop:measureId "{definition["id"]}"', block)
+            self.assertIn(f'sloop:definitionVersion "{definition["version"]}"', block)
+            self.assertIn(f'sloop:unit "{definition["unit"]}"', block)
+            self.assertIn(f'sloop:measureKind sloop:{definition["measure_kind"].capitalize()}', block)
+            self.assertIn(f'sloop:minimumEvidence {definition["quality"]["min_evidence"]} ', block)
+            self.assertIn(f'sloop:maximumAgeSeconds {definition["quality"]["max_age_seconds"]} ', block)
             for move in definition["proves"]:
-                self.assertIn(f"sm:{move}", block)
+                self.assertIn(f"sloop:{move}", block)
 
     def test_readings_are_written_in_the_ontology_terms(self):
         # SPEC: AC-RDF-01
@@ -646,14 +646,14 @@ class Ontology(unittest.TestCase):
         readings, quality = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
         document = {"as_of": "2026-12-16", "readings": readings}
         text = m.turtle(document)
-        self.assertIn(f"@prefix sm: <{m.ONTOLOGY_IRI}> .", text)
+        self.assertIn(f"@prefix sloop: <{m.ONTOLOGY_IRI}> .", text)
         cfr = text.split("<urn:sloop-measures:2026-12-16:change-failure-rate/rolling-30d>", 1)[1].split(" .\n", 1)[0]
-        self.assertIn("sm:ofMeasure sm:ChangeFailureRate", cfr)
-        self.assertIn("sm:readingStatus sm:Readable", cfr)
-        self.assertIn('sm:value "0.0"^^xsd:decimal', cfr)
+        self.assertIn("sloop:ofMeasure sloop:ChangeFailureRate", cfr)
+        self.assertIn("sloop:readingStatus sloop:Readable", cfr)
+        self.assertIn('sloop:value "0.0"^^xsd:decimal', cfr)
         cycle = text.split("<urn:sloop-measures:2026-12-16:cycle-time/rolling-30d>", 1)[1].split(" .\n", 1)[0]
-        self.assertIn("sm:readingStatus sm:NoSource", cycle)
-        self.assertNotIn("sm:value", cycle)
+        self.assertIn("sloop:readingStatus sloop:NoSource", cycle)
+        self.assertNotIn("sloop:value", cycle)
 
 
 class Percentile(unittest.TestCase):

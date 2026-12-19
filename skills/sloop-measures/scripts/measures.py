@@ -1465,7 +1465,7 @@ def record(root: Path, *recorded: dict[str, Any]) -> None:
 # --------------------------------------------------------------------------
 # The measures as RDF, in the terms of the ontology in ../ontology/
 
-ONTOLOGY_IRI = "https://dromologue.ai/ns/sloop-measures#"
+ONTOLOGY_IRI = "https://dromologue.ai/ns/sloop#"
 ONTOLOGY_VERSION = "1.0.0"
 MEASURE_TERMS = {
     "cycle-time": "CycleTime",
@@ -1493,7 +1493,7 @@ def turtle(document: dict[str, Any], base: str = "") -> str:
     reader can follow it to the measure's events, dimension and moves."""
     base = base or f"urn:sloop-measures:{document['as_of']}:"
     lines = [
-        f"@prefix sm: <{ONTOLOGY_IRI}> .",
+        f"@prefix sloop: <{ONTOLOGY_IRI}> .",
         "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .",
         "",
     ]
@@ -1503,23 +1503,23 @@ def turtle(document: dict[str, Any], base: str = "") -> str:
             continue
         subject = f"<{base}{reading['measure']}/{reading['period']}>"
         facts = [
-            "a sm:Reading",
-            f"sm:ofMeasure sm:{term}",
-            f'sm:period "{reading["period"]}"',
-            f'sm:readUnder "{reading["definition_version"]}"',
-            f'sm:asOf "{document["as_of"]}"^^xsd:date',
-            f"sm:readingStatus sm:{STATUS_TERMS[reading['status']]}",
-            f"sm:evidenceCount {int(reading['n'])}",
+            "a sloop:Reading",
+            f"sloop:ofMeasure sloop:{term}",
+            f'sloop:period "{reading["period"]}"',
+            f'sloop:readUnder "{reading["definition_version"]}"',
+            f'sloop:asOf "{document["as_of"]}"^^xsd:date',
+            f"sloop:readingStatus sloop:{STATUS_TERMS[reading['status']]}",
+            f"sloop:evidenceCount {int(reading['n'])}",
         ]
         if reading.get("value") is not None:
-            facts.append(f'sm:value "{reading["value"]}"^^xsd:decimal')
+            facts.append(f'sloop:value "{reading["value"]}"^^xsd:decimal')
         for key in ("median", "p85"):
             value = (reading.get("aggregates") or {}).get(key)
             if value is not None:
-                facts.append(f'sm:{key} "{value}"^^xsd:decimal')
+                facts.append(f'sloop:{key} "{value}"^^xsd:decimal')
         for key in ("numerator", "denominator"):
             if reading.get(key) is not None:
-                facts.append(f"sm:{key} {int(reading[key])}")
+                facts.append(f"sloop:{key} {int(reading[key])}")
         lines.append(subject + "\n    " + " ;\n    ".join(facts) + " .\n")
     return "\n".join(lines)
 

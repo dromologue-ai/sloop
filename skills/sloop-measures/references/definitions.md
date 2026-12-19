@@ -343,7 +343,7 @@ releases, divide by the total selected, and multiply by 100.
 
 ## How the measures fit together
 
-The measures are tied together by an ontology, in
+The measures are tied together by the S Loop ontology, in
 [`../ontology/ontology.ttl`](../ontology/ontology.ttl), written to the
 [Skill-O](https://skill-ontology.ai/) open standard. It names each measure, the
 event types it is computed from, the dimension of delivery it reads, the moves

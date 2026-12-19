@@ -1,0 +1,11 @@
+# Planted fault: a change that never states its tier, so nobody knows which practices its floor switches on.
+@prefix sloop: <https://dromologue.ai/ns/sloop#> .
+@prefix so: <https://skill-ontology.ai/ns#> .
+@prefix ex: <https://example.org/records/> .
+
+ex:it so:breaks sloop:ChangeRule .
+
+ex:it a sloop:Change ;
+    sloop:hypothesis "Members will renew online if reminded a week before." ;
+    sloop:killCondition "Online renewals do not rise within a month." ;
+    sloop:specificationStyle sloop:StyleA .

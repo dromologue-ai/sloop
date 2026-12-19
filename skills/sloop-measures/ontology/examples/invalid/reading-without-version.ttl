@@ -1,15 +1,15 @@
 # Planted fault: a reading that does not say which definition it was read
 # under, so a change of definition could be spliced into its series.
-@prefix sm: <https://dromologue.ai/ns/sloop-measures#> .
+@prefix sloop: <https://dromologue.ai/ns/sloop#> .
 @prefix so: <https://skill-ontology.ai/ns#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 
-<urn:example:reading> so:breaks sm:ReadingShape .
+<urn:example:reading> so:breaks sloop:ReadingRule .
 
 <urn:example:reading>
-    a sm:Reading ;
-    sm:ofMeasure sm:CycleTime ;
-    sm:period "rolling-30d" ;
-    sm:readingStatus sm:Readable ;
-    sm:evidenceCount 9 ;
-    sm:value "3.5"^^xsd:decimal .
+    a sloop:Reading ;
+    sloop:ofMeasure sloop:CycleTime ;
+    sloop:period "rolling-30d" ;
+    sloop:readingStatus sloop:Readable ;
+    sloop:evidenceCount 9 ;
+    sloop:value "3.5"^^xsd:decimal .
