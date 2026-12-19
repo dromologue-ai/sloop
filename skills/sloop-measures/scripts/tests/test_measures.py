@@ -473,7 +473,8 @@ class SharedStore(unittest.TestCase):
         self.alice.tag("v7", "2026-12-07T12:00:00Z")
         run(self.alice.path, "git", "push", "--quiet", "origin", "main", "--tags")
         main_before = run(self.remote, "git", "rev-parse", "main").strip()
-        output = self.cli(self.alice.path, "--branch", "measures", "init", "--tag-pattern", "v*")
+        output = self.cli(self.alice.path, "--branch", "measures", "init", "--tag-pattern", "v*",
+                          "--check-name", "test", "--check-name", "specs")
         self.assertIn("Pushed to origin/measures", output)
         self.assertIn("Pushed to origin/measures", self.cli(self.alice.path, "--branch", "measures", "collect"))
         self.assertEqual(run(self.remote, "git", "rev-parse", "main").strip(), main_before)
@@ -481,6 +482,7 @@ class SharedStore(unittest.TestCase):
         self.assertTrue(files and all(f.startswith("measures/") for f in files), files)
         config = json.loads(run(self.remote, "git", "show", "measures:measures/config.json"))
         self.assertEqual(config["store"]["branch"], "measures")
+        self.assertEqual(config["checks"]["names"], ["test", "specs"])
         document = json.loads(run(self.remote, "git", "show", "measures:measures/measures.json"))
         self.assertEqual(document["quality"]["deployments"], 7)
         cfr = reading(document["readings"], "change-failure-rate", "rolling-30d")

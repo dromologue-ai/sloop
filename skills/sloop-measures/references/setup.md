@@ -228,7 +228,7 @@ the deployed commit had a failed check. Set `checks.source` to `github` and the
 script reads the check runs and commit statuses for each deployed commit, up to
 200 a run, with the job's `GITHUB_TOKEN`; the repository is read from
 `GITHUB_REPOSITORY` or the `origin` remote, or set in `checks.repository`. List
-the required checks in `checks.names` to ignore optional ones. Elsewhere, record
+the required checks in `checks.names` (`init --check-name`, repeated) to ignore optional ones and the release jobs themselves. Elsewhere, record
 the result as each deployment happens with `record-deployment --checks failed`,
 or put `"checks"` in the handover line.
 

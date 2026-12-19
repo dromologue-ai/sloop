@@ -2013,6 +2013,8 @@ def init(root: Path, args: argparse.Namespace, ignore: bool = True) -> list[str]
         config["checks"]["source"] = args.checks
         if args.checks_repository:
             config["checks"]["repository"] = args.checks_repository
+        if getattr(args, "check_name", None):
+            config["checks"]["names"] = args.check_name
         if args.handover_glob:
             config["deployments"]["handover_glob"] = args.handover_glob
         for stage in STAGES:
@@ -2258,6 +2260,8 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--checks", choices=["none", "github"], default="none",
                         help="where to read whether a deployed commit had a failed check")
     p_init.add_argument("--checks-repository", default="", help="owner/name, if origin is not the GitHub repository")
+    p_init.add_argument("--check-name", action="append", default=[],
+                        help="a check that counts, such as the CI job's name; repeat for more (default: every check)")
     p_init.add_argument("--handover-glob", default="", help="where Ship's release handovers are kept")
     for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
         p_init.add_argument(f"--{stage}-source", choices=["none", "tags", "recorded", "handovers"], default="none",
