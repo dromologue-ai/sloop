@@ -13,7 +13,7 @@ description: >
   the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.2.1"
+  version: "2.3.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.1.0"
@@ -62,6 +62,12 @@ amendment the hypothesis forced.
 **Where constraints live.** The constitution holds every constraint: each
 cites the principle that holds it, and a constraint the constitution does not
 hold is added to it with a version and a date.
+
+**Kept in the repository, and recorded.** The step's artefact is committed in
+the repository the change is made in, never kept only in a chat or a document
+elsewhere. Once the Scope artefact is written, record the step with
+`measures.py record-step --change <id> --step scope` (see
+[`../sloop-method/SKILL.md`](../sloop-method/SKILL.md)).
 
 ## Principles
 

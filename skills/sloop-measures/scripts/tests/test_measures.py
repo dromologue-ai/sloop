@@ -465,6 +465,63 @@ class SharedStore(unittest.TestCase):
         self.assertIn("this checkout only", self.cli(self.alice.path, "--local", "collect"))
         self.assertTrue((self.alice.path / "measures" / "measures.json").exists())
 
+    def test_a_store_branch_of_its_own_is_started_in_the_same_repository(self):
+        # SPEC: AC-STORE-04
+        # A revert on the default branch must still be read when the measures live on another branch.
+        bad = run(self.alice.path, "git", "rev-parse", "v6^{commit}").strip()
+        self.alice.commit(f"Revert change\n\nThis reverts commit {bad}.", "2026-12-07T10:00:00Z")
+        self.alice.tag("v7", "2026-12-07T12:00:00Z")
+        run(self.alice.path, "git", "push", "--quiet", "origin", "main", "--tags")
+        main_before = run(self.remote, "git", "rev-parse", "main").strip()
+        output = self.cli(self.alice.path, "--branch", "measures", "init", "--tag-pattern", "v*",
+                          "--check-name", "test", "--check-name", "specs")
+        self.assertIn("Pushed to origin/measures", output)
+        self.assertIn("Pushed to origin/measures", self.cli(self.alice.path, "--branch", "measures", "collect"))
+        self.assertEqual(run(self.remote, "git", "rev-parse", "main").strip(), main_before)
+        files = run(self.remote, "git", "ls-tree", "-r", "--name-only", "measures").split()
+        self.assertTrue(files and all(f.startswith("measures/") for f in files), files)
+        config = json.loads(run(self.remote, "git", "show", "measures:measures/config.json"))
+        self.assertEqual(config["store"]["branch"], "measures")
+        self.assertEqual(config["checks"]["names"], ["test", "specs"])
+        document = json.loads(run(self.remote, "git", "show", "measures:measures/measures.json"))
+        self.assertEqual(document["quality"]["deployments"], 7)
+        cfr = reading(document["readings"], "change-failure-rate", "rolling-30d")
+        self.assertEqual(cfr["numerator"], 1)
+        # A second clone finds the same store through the configuration kept on it.
+        self.assertIn("Read from origin/measures", self.cli(self.bob, "--branch", "measures", "status"))
+
+    def test_each_step_of_a_run_and_its_fixes_are_kept_in_the_repository(self):
+        # SPEC: AC-LOOP-01
+        steps = [("scope", "2026-12-08T09:00:00Z", []), ("scaffold", "2026-12-08T10:00:00Z", []),
+                 ("specify", "2026-12-08T11:00:00Z", []), ("build", "2026-12-08T13:00:00Z", []),
+                 ("review", "2026-12-08T14:00:00Z", ["F-01"]), ("fix", "2026-12-08T15:00:00Z", ["F-01"]),
+                 ("release", "2026-12-08T16:00:00Z", ["v7"]), ("verdict", "2026-12-09T09:00:00Z", [])]
+        for step, at, links in reversed(steps):
+            args = ["record-step", "--change", "069", "--step", step, "--at", at]
+            for link in links:
+                args += ["--link", link]
+            self.cli(self.bob, *args)
+        events = "".join(run(self.remote, "git", "show", f"main:measures/events/{name}")
+                         for name in ("2026-12.jsonl",))
+        recorded = [json.loads(line) for line in events.splitlines() if '"loop.step"' in line]
+        self.assertEqual([e["kind"] for e in sorted(recorded, key=lambda e: e["at"])], [s for s, _, _ in steps])
+        self.assertEqual(next(e for e in recorded if e["kind"] == "fix")["links"], ["F-01"])
+        self.cli(self.alice.path, "collect")
+        status = self.cli(self.bob, "status")
+        self.assertIn("S Loop run 069: 8 steps, 1 fixes, closed by its verdict", status)
+        self.assertEqual(self.cli(self.alice.path, "validate").strip().splitlines()[-1], "Valid.")
+
+    def test_a_step_outside_the_loop_or_with_free_text_is_refused(self):
+        # SPEC: AC-LOOP-02
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            m.main(["--root", str(self.bob), "record-step", "--change", "069", "--step", "deploy"])
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            m.main(["--root", str(self.bob), "record-step", "--change", "dark mode", "--step", "scope"])
+        event = m.step_event("069", "fix", m.parse_time("2026-12-08T15:00:00Z"), links=["F-01"])
+        event["summary"] = "fixed the contrast"
+        schema = m.load_schema()
+        self.assertTrue(m.validate(event, schema["$defs"]["event"], schema))
+
 
 def commit_event(sha: str, at: str, deployment: str) -> dict:
     return {"id": f"commit:{sha}", "type": "change.committed", "at": at,

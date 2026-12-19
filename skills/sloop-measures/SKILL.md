@@ -17,7 +17,7 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.5.0"
+  version: "2.6.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.1.0"
@@ -105,12 +105,17 @@ obligations lines or recordings.
 **It produces:** `measures/measures.json`, the readings, with the definitions
 they were read under, the state of each source and the quality of the data;
 and `measures/events/`, the dated events behind every reading, one file a
-month. Optionally, a generated Confluence page for readers who do not read
-repositories.
+month, including each S Loop step recorded with `record-step`, so a run can
+be read back step by step with its fixes. Optionally, a generated Confluence
+page for readers who do not read repositories.
 
-**One shared file, on the remote.** A repository has one set of measures, kept
-on the remote's default branch, and every person, agent session and scheduled
-job reads and updates that copy. The script fetches it into a temporary
+**One shared file, in the repository it measures.** A repository has one set
+of measures, kept in that repository on its remote: on the default branch, or
+on a branch of its own named in `store.branch` where the default branch takes
+no outside files. Every person, agent session and scheduled job reads and
+updates that copy, and a dashboard reads it from there. No other repository,
+service or dashboard keeps a copy of its own, so the measures work the same in
+any repository. The script fetches it into a temporary
 worktree, so nobody's working tree is touched, and pushes each update straight
 back, retrying from the newer copy when somebody else got there first. Nobody
 keeps a private set of measures that disagrees with everybody else's. How it

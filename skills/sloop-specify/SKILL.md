@@ -14,7 +14,7 @@ description: >
   criteria. The loop as a whole is in the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.2.1"
+  version: "2.3.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.1.0"
@@ -66,6 +66,12 @@ the tests carrying their markers, and the decomposition into tasks.
 **Where things are kept.** The specification holds the criteria and the
 clarifications, the tests hold their markers, and the plan holds the tasks,
 each with its check and its dependencies.
+
+**Kept in the repository, and recorded.** The step's artefact is committed in
+the repository the change is made in, never kept only in a chat or a document
+elsewhere. Once every criterion is bound to a check, record the step with
+`measures.py record-step --change <id> --step specify` (see
+[`../sloop-method/SKILL.md`](../sloop-method/SKILL.md)).
 
 ## Principles
 

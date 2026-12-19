@@ -43,7 +43,35 @@ or the scheduled job:
 branch protection rule refuses the push, the command says so and exits without
 failing anything; set `store.branch` in `measures/config.json` to a branch the
 job may push to, such as `measures`, and every command will use that branch
-instead. `--local` works on the current checkout, for a repository with no
+instead.
+
+The store is always in the repository being measured. Where its default branch
+may not take outside files at all, keep the measures, their configuration
+included, on a branch of their own from the start:
+
+```text
+python3 <skill>/scripts/measures.py --branch measures init --tag-pattern 'v*'
+python3 <skill>/scripts/measures.py --branch measures collect
+```
+
+The first command starts the branch empty, with only `measures/` in it, and
+pushes it; nothing on the default branch changes. Changes, reverts and
+hotfixes are still read from the default branch. A dashboard that shows
+several repositories reads each one's `measures/` from its own store and keeps
+no copy of its own.
+
+## Recording the steps of a run
+
+The S Loop records each step of a change as it ends, a fix included, so the
+run can be read back from the repository:
+
+```text
+python3 <skill>/scripts/measures.py record-step --change 069 --step review --link F-01
+python3 <skill>/scripts/measures.py record-step --change 069 --step fix --link F-01 --sha 1a2b3c4
+```
+
+Steps are `scope`, `scaffold`, `specify`, `build`, `review`, `fix`, `release`
+and `verdict`. `status` lists each run with its number of steps and fixes. `--local` works on the current checkout, for a repository with no
 remote or for working offline, and is never what the scheduled job uses.
 
 ## Initialising
@@ -200,7 +228,7 @@ the deployed commit had a failed check. Set `checks.source` to `github` and the
 script reads the check runs and commit statuses for each deployed commit, up to
 200 a run, with the job's `GITHUB_TOKEN`; the repository is read from
 `GITHUB_REPOSITORY` or the `origin` remote, or set in `checks.repository`. List
-the required checks in `checks.names` to ignore optional ones. Elsewhere, record
+the required checks in `checks.names` (`init --check-name`, repeated) to ignore optional ones and the release jobs themselves. Elsewhere, record
 the result as each deployment happens with `record-deployment --checks failed`,
 or put `"checks"` in the handover line.
 
