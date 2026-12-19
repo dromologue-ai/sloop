@@ -6,10 +6,17 @@ are here for a team doing it by hand.
 
 ## Installing the skill
 
-Copy the `sloop-measures` folder into the directory your agent reads skills
-from, beside the other S Loop skills: `.claude/skills/` for Claude Code, or the
-equivalent for your agent, or point the agent at it. The script needs Python
-3.10 or later and git, and nothing else: there is nothing to install.
+The quickest way is the install skill,
+[`sloop-measures-install`](../../sloop-measures-install/SKILL.md): say "install
+the measures in this repository" and it copies this skill into the repository,
+detects the sources, writes the configuration and the scheduled job, and shows
+the first readings. It needs none of the other S Loop skills.
+
+By hand, copy the `sloop-measures` folder into the directory your agent reads
+skills from: `.claude/skills/` for Claude Code, `.agents/skills/` for most other
+agents, or point the agent at it. Commit it, so the scheduled job can run the
+script. The script needs Python 3.10 or later and git, and nothing else: there
+is nothing to install.
 
 ```text
 python3 .claude/skills/sloop-measures/scripts/measures.py --help
@@ -69,6 +76,10 @@ configuration.
   <!-- sloop-release: {"release": "2026.12.1", "at": "2026-12-01T14:30:00Z", "sha": "a46dfdc", "environment": "production"} -->
   ```
 
+A handover line may also carry `"unplanned": true`, for a release made to fix or
+undo something in production, and `"checks": "passed"` or `"failed"`, for
+whether every required check on the deployed commit had passed.
+
 Work item keys are joined to deployments through commit messages, so put the
 key in each commit or squash-merge title. The status report gives the share of
 deployments with no key; a high share means the cycle time is being read from
@@ -94,6 +105,58 @@ incident with no tracker record is recorded with
 read incidents from Jira, set `failures.incident_jql`; an incident is
 attributed through its issue links to the work items a deployment shipped.
 
+## Commits and lead time
+
+Change lead time reads every commit between one deployment and the one before
+it, timed by its author date. It needs nothing configured. Merge commits and the
+script's own `measures:` commits are left out, and so is the first deployment in
+the record, whose range has no start.
+
+## Check results
+
+Releases shipped past a failed check needs to know, for each deployment, whether
+the deployed commit had a failed check. Set `checks.source` to `github` and the
+script reads the check runs and commit statuses for each deployed commit, up to
+200 a run, with the job's `GITHUB_TOKEN`; the repository is read from
+`GITHUB_REPOSITORY` or the `origin` remote, or set in `checks.repository`. List
+the required checks in `checks.names` to ignore optional ones. Elsewhere, record
+the result as each deployment happens with `record-deployment --checks failed`,
+or put `"checks"` in the handover line.
+
+## Recovery
+
+A revert or hotfix recovers its failed deployment when the deployment that
+ships it goes out, and an incident read from Jira recovers it when the incident
+is resolved, with nothing configured. A rollback, or a recovery the records do
+not show, is recorded with
+`measures.py record-recovery --deployment <ref> --ref <id> --at <time>`.
+
+## Obligations
+
+Obligations discharged reads the `sloop-obligations` line in each release
+handover, written by Ship from the obligations file's selected set:
+
+```markdown
+<!-- sloop-obligations: {"release": "2026.12.1", "discharged": ["OB-01", "OB-02"], "outstanding": ["OB-03"]} -->
+```
+
+A team not using the S Loop records the same at each release with
+`measures.py record-obligations --release <ref> --discharged OB-01,OB-02
+--outstanding OB-03`, or leaves the measure reading "no source", which affects
+nothing else.
+
+## The measures as RDF
+
+`measures.py rdf` prints the shared readings as Turtle in the terms of the
+measures ontology, [`../ontology/ontology.ttl`](../ontology/ontology.ttl). Check
+them against the ontology's shapes with the Skill-O validator:
+
+```text
+pip install skill-o
+python3 <skill>/scripts/measures.py rdf > readings.ttl
+skill-o check <skill> readings.ttl
+```
+
 ## Secrets
 
 No credential is ever written to the repository, the measures file, the event
@@ -103,6 +166,7 @@ files or the logs. The script reads them from the environment:
 |---|---|
 | `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` | reading work items and incidents |
 | `CONFLUENCE_BASE_URL`, `CONFLUENCE_EMAIL`, `CONFLUENCE_API_TOKEN` | publishing the page, with write access to that page only |
+| `GITHUB_TOKEN` | reading check results, with read access to checks and statuses |
 
 In CI they come from the platform's secret store. On a developer machine they
 come from the operating system's keychain or a git-ignored `.env` loaded by the

@@ -1,0 +1,135 @@
+# The rules a measure and a reading must keep, in SHACL Core. They state the
+# measures skill's gates where a record can show them: S-measures-01 (a
+# measure names its kind, events, population and minimum), S-measures-04
+# (every reading names the definition version it was read under),
+# S-measures-05 (a reading that cannot be read carries no value) and
+# S-measures-06 (every measure names the moves it is evidence for).
+
+@prefix sm:   <https://dromologue.ai/ns/sloop-measures#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+
+sm:MeasureShape a sh:NodeShape ;
+    sh:targetClass sm:Measure ;
+    sh:property [
+        sh:path sm:measureId ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ; sh:pattern "^[a-z0-9-]+$" ;
+        sh:message "A measure has exactly one identifier of lowercase letters, digits and hyphens (S-measures-01)."
+    ] , [
+        sh:path rdfs:label ; sh:minCount 1 ;
+        sh:message "A measure has a label a person can read (S-measures-01)."
+    ] , [
+        sh:path sm:definitionVersion ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^[0-9]+\\.[0-9]+\\.[0-9]+$" ;
+        sh:message "A measure's definition has exactly one semantic version (S-measures-04)."
+    ] , [
+        sh:path sm:measureKind ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( sm:Time sm:Rate sm:Count ) ;
+        sh:message "A measure is exactly one of a time, a rate or a count."
+    ] , [
+        sh:path sm:dimension ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( sm:Throughput sm:Instability sm:Assurance ) ;
+        sh:message "A measure reads exactly one dimension: throughput, instability or assurance."
+    ] , [
+        sh:path sm:unit ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:message "A measure states the unit its readings are in."
+    ] , [
+        sh:path sm:minimumEvidence ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "A measure states the fewest records a reading may be made from (S-measures-05)."
+    ] , [
+        sh:path sm:maximumAgeSeconds ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:integer ; sh:minInclusive 1 ;
+        sh:message "A measure states how old its readings may be before they are stale (S-measures-05)."
+    ] , [
+        sh:path sm:evidenceFor ; sh:minCount 1 ; sh:class sm:Move ;
+        sh:message "A measure names at least one move whose lapse it would show (S-measures-06)."
+    ] , [
+        sh:path sm:balancedBy ; sh:class sm:Measure ;
+        sh:message "A measure is balanced only by another measure."
+    ] , [
+        sh:path [ sh:alternativePath ( sm:computedFrom sm:startsAt sm:stopsAt sm:countsOver ) ] ;
+        sh:class sm:EventType ;
+        sh:message "A measure is computed only from event types (S-measures-02)."
+    ] ;
+    sh:or (
+        [ sh:property [ sh:path sm:measureKind ; sh:in ( sm:Rate sm:Count ) ] ]
+        [ sh:property [ sh:path sm:startsAt ; sh:minCount 1 ] , [ sh:path sm:stopsAt ; sh:minCount 1 ] ]
+    ) ;
+    sh:message "A time measure names the event that starts its clock and the event that stops it (S-measures-01)." .
+
+sm:CountedMeasureShape a sh:NodeShape ;
+    sh:targetClass sm:Measure ;
+    sh:or (
+        [ sh:property [ sh:path sm:measureKind ; sh:in ( sm:Time ) ] ]
+        [ sh:property [ sh:path sm:countsOver ; sh:minCount 1 ] ]
+    ) ;
+    sh:message "A rate or a count names the events it counts over (S-measures-01)." .
+
+sm:EventTypeShape a sh:NodeShape ;
+    sh:targetClass sm:EventType ;
+    sh:property [
+        sh:path sm:eventName ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^[a-z_]+\\.[a-z_]+$" ;
+        sh:message "An event type has exactly one name, as the event files write it, such as deployment.succeeded."
+    ] .
+
+sm:MoveShape a sh:NodeShape ;
+    sh:targetClass sm:Move ;
+    sh:property [
+        sh:path sm:moveId ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^S-[a-z]+-[0-9]{2}$" ;
+        sh:message "A move has exactly one identifier of the form S-<skill>-NN."
+    ] .
+
+sm:ReadingShape a sh:NodeShape ;
+    sh:targetClass sm:Reading ;
+    sh:property [
+        sh:path sm:ofMeasure ; sh:minCount 1 ; sh:maxCount 1 ; sh:class sm:Measure ;
+        sh:message "A reading reads exactly one measure."
+    ] , [
+        sh:path sm:period ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^([0-9]{4}-[0-9]{2}|rolling-[0-9]+d)$" ;
+        sh:message "A reading's period is a month, YYYY-MM, or a rolling window, rolling-Nd."
+    ] , [
+        sh:path sm:readUnder ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:pattern "^[0-9]+\\.[0-9]+\\.[0-9]+$" ;
+        sh:message "A reading names the version of the definition it was read under (S-measures-04)."
+    ] , [
+        sh:path sm:asOf ; sh:maxCount 1 ; sh:datatype xsd:date ;
+        sh:message "A reading has at most one as-of date."
+    ] , [
+        sh:path sm:readingStatus ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:in ( sm:Readable sm:InsufficientEvidence sm:Stale sm:SourceFailed sm:NoSource ) ;
+        sh:message "A reading has exactly one status from the reading statuses."
+    ] , [
+        sh:path sm:evidenceCount ; sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:integer ; sh:minInclusive 0 ;
+        sh:message "A reading says how many records it was made from, even when it cannot be read (S-measures-05)."
+    ] , [
+        sh:path sm:value ; sh:maxCount 1 ; sh:datatype xsd:decimal ;
+        sh:message "A reading has at most one value, a decimal."
+    ] , [
+        sh:path sm:median ; sh:maxCount 1 ; sh:datatype xsd:decimal ;
+        sh:message "A reading has at most one median."
+    ] , [
+        sh:path sm:p85 ; sh:maxCount 1 ; sh:datatype xsd:decimal ;
+        sh:message "A reading has at most one 85th percentile."
+    ] , [
+        sh:path sm:numerator ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ;
+        sh:message "A rate's numerator is one whole number."
+    ] , [
+        sh:path sm:denominator ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ;
+        sh:message "A rate's denominator is one whole number."
+    ] .
+
+sm:UnreadableHasNoValueShape a sh:NodeShape ;
+    sh:targetClass sm:Reading ;
+    sh:or (
+        [ sh:property [ sh:path sm:readingStatus ; sh:hasValue sm:Readable ] ]
+        [ sh:property [ sh:path sm:value ; sh:maxCount 0 ] ,
+                      [ sh:path sm:median ; sh:maxCount 0 ] ,
+                      [ sh:path sm:p85 ; sh:maxCount 0 ] ]
+    ) ;
+    sh:message "A reading that cannot be read carries no value: too little evidence is a finding, not a number (S-measures-05)." .

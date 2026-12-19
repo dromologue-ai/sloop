@@ -7,8 +7,9 @@
 # measurement never fails the job.
 #
 # Secrets (Settings, Secrets and variables, Actions): JIRA_BASE_URL, JIRA_EMAIL,
-# JIRA_API_TOKEN for a read-only service account; CONFLUENCE_* only if the page is
-# published. Secrets are not given to workflows run from forks, which is correct:
+# JIRA_API_TOKEN for a read-only service account, only if work items come from Jira;
+# CONFLUENCE_* only if the page is published. The job's own GITHUB_TOKEN reads the
+# check results, with the checks and statuses permissions below. Secrets are not given to workflows run from forks, which is correct:
 # never switch this to pull_request_target.
 
 name: measures
@@ -20,6 +21,8 @@ on:
 
 permissions:
   contents: write
+  checks: read
+  statuses: read
 
 concurrency:
   group: sloop-measures
@@ -45,6 +48,7 @@ jobs:
           JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 "$MEASURES_SCRIPT" collect
 
       - name: Report
@@ -66,3 +70,7 @@ jobs:
 #     run: >
 #       python3 "$MEASURES_SCRIPT" record-deployment
 #       --ref "${{ github.run_id }}" --sha "${{ github.sha }}"
+#
+# Add --unplanned when the deployment was made to fix or undo something in
+# production, and --checks passed or --checks failed where the pipeline knows
+# whether every required check had passed.

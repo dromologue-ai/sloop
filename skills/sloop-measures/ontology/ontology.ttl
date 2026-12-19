@@ -1,0 +1,398 @@
+# The S Loop measures ontology.
+#
+# What the measures are, what each is computed from, which way of working it
+# is evidence for, which measure it is read against, and the shape of a
+# reading. Every term is defined here; the definitions in words, with their
+# worked calculations, are in ../references/definitions.md. The measures
+# script writes readings in these terms with `measures.py rdf`, and
+# `skill-o check` checks them against the shapes at the foot of this file.
+#
+# Skill-O 1.2: https://skill-ontology.ai/specification/
+
+@prefix sm:      <https://dromologue.ai/ns/sloop-measures#> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos:    <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix sh:      <http://www.w3.org/ns/shacl#> .
+
+<https://dromologue.ai/ns/sloop-measures#> a owl:Ontology ;
+    rdfs:label "S Loop measures" ;
+    rdfs:comment "The delivery measures of the S Loop: each measure, the dated events it is computed from, the dimension of delivery it reads, the moves whose lapse it would show, the measure it is read against, and the shape of one reading. Measures describe a team's system and never its people." ;
+    owl:versionInfo "1.0.0" ;
+    owl:versionIRI <https://dromologue.ai/ns/sloop-measures/1.0.0> ;
+    dcterms:license <https://creativecommons.org/licenses/by/4.0/> ;
+    dcterms:creator "dromologue.ai" .
+
+# ---------------------------------------------------------------------------
+# Taxonomy: the areas of the work each class belongs to
+
+sm:Areas a skos:ConceptScheme ;
+    rdfs:label "Areas of measuring" ;
+    skos:hasTopConcept sm:Measurement , sm:Evidence , sm:Practice .
+
+sm:Measurement a skos:Concept ;
+    skos:prefLabel "Measurement" ;
+    skos:definition "Defining a measure and reading it." ;
+    skos:topConceptOf sm:Areas ; skos:inScheme sm:Areas .
+
+sm:Evidence a skos:Concept ;
+    skos:prefLabel "Evidence" ;
+    skos:definition "The dated records a measure is computed from." ;
+    skos:topConceptOf sm:Areas ; skos:inScheme sm:Areas .
+
+sm:Practice a skos:Concept ;
+    skos:prefLabel "Practice" ;
+    skos:definition "The ways of working whose lapse a measure would show." ;
+    skos:topConceptOf sm:Areas ; skos:inScheme sm:Areas .
+
+# ---------------------------------------------------------------------------
+# Classes
+
+sm:Measure a owl:Class ;
+    rdfs:label "Measure" ;
+    rdfs:comment "A measure of how well delivery runs across many changes, defined once, versioned, and read every period." ;
+    dcterms:subject sm:Measurement .
+
+sm:Reading a owl:Class ;
+    rdfs:label "Reading" ;
+    rdfs:comment "One measure read over one period under one version of its definition. A reading that cannot be read says why and carries no value." ;
+    dcterms:subject sm:Measurement .
+
+sm:EventType a owl:Class ;
+    rdfs:label "Event type" ;
+    rdfs:comment "A kind of dated record a measure is computed from, such as a production deployment. Events hold keys and timestamps, never names or free text." ;
+    dcterms:subject sm:Evidence .
+
+sm:Move a owl:Class ;
+    rdfs:label "Move" ;
+    rdfs:comment "One move of a way of working, identified S-<skill>-NN, whose lapse a measure would show. A team not running the S Loop reads these as the practices the measure is evidence for." ;
+    dcterms:subject sm:Practice .
+
+# ---------------------------------------------------------------------------
+# Value lists
+
+sm:Dimensions a skos:ConceptScheme ;
+    rdfs:label "Dimensions of delivery" ;
+    skos:hasTopConcept sm:Throughput , sm:Instability , sm:Assurance .
+
+sm:Throughput a skos:Concept ;
+    skos:prefLabel "Throughput" ;
+    skos:definition "How quickly and how often change reaches the people it is for." ;
+    skos:topConceptOf sm:Dimensions ; skos:inScheme sm:Dimensions .
+
+sm:Instability a skos:Concept ;
+    skos:prefLabel "Instability" ;
+    skos:definition "How often what reaches people fails, or has to be fixed or undone." ;
+    skos:topConceptOf sm:Dimensions ; skos:inScheme sm:Dimensions .
+
+sm:Assurance a skos:Concept ;
+    skos:prefLabel "Assurance" ;
+    skos:definition "Whether what is released has met the checks and obligations it was meant to meet." ;
+    skos:topConceptOf sm:Dimensions ; skos:inScheme sm:Dimensions .
+
+sm:MeasureKinds a skos:ConceptScheme ;
+    rdfs:label "Kinds of measure" ;
+    skos:hasTopConcept sm:Time , sm:Rate , sm:Count .
+
+sm:Time a skos:Concept ;
+    skos:prefLabel "Time" ;
+    skos:definition "Elapsed time from a start event to a stop event, read as a median and an 85th percentile." ;
+    skos:topConceptOf sm:MeasureKinds ; skos:inScheme sm:MeasureKinds .
+
+sm:Rate a skos:Concept ;
+    skos:prefLabel "Rate" ;
+    skos:definition "A percentage: the records in a population that meet a condition, over the population." ;
+    skos:topConceptOf sm:MeasureKinds ; skos:inScheme sm:MeasureKinds .
+
+sm:Count a skos:Concept ;
+    skos:prefLabel "Count" ;
+    skos:definition "How many events of one kind fell in a period, scaled to a unit of time." ;
+    skos:topConceptOf sm:MeasureKinds ; skos:inScheme sm:MeasureKinds .
+
+sm:ReadingStatuses a skos:ConceptScheme ;
+    rdfs:label "Reading statuses" ;
+    skos:hasTopConcept sm:Readable , sm:InsufficientEvidence , sm:Stale , sm:SourceFailed , sm:NoSource .
+
+sm:Readable a skos:Concept ;
+    skos:prefLabel "Readable" ;
+    skos:definition "The sources answered and the evidence meets the minimum: the reading carries a value." ;
+    skos:notation "ok" ;
+    skos:topConceptOf sm:ReadingStatuses ; skos:inScheme sm:ReadingStatuses .
+
+sm:InsufficientEvidence a skos:Concept ;
+    skos:prefLabel "Insufficient evidence" ;
+    skos:definition "Fewer records than the definition's minimum, or a period the record does not cover in full." ;
+    skos:notation "insufficient_evidence" ;
+    skos:topConceptOf sm:ReadingStatuses ; skos:inScheme sm:ReadingStatuses .
+
+sm:Stale a skos:Concept ;
+    skos:prefLabel "Stale" ;
+    skos:definition "The readings are older than the definition's maximum age." ;
+    skos:notation "stale" ;
+    skos:topConceptOf sm:ReadingStatuses ; skos:inScheme sm:ReadingStatuses .
+
+sm:SourceFailed a skos:Concept ;
+    skos:prefLabel "Source failed" ;
+    skos:definition "A source the measure needs did not answer on the last run." ;
+    skos:notation "source_failed" ;
+    skos:topConceptOf sm:ReadingStatuses ; skos:inScheme sm:ReadingStatuses .
+
+sm:NoSource a skos:Concept ;
+    skos:prefLabel "No source" ;
+    skos:definition "The repository has no source for a record the measure needs." ;
+    skos:notation "no_source" ;
+    skos:topConceptOf sm:ReadingStatuses ; skos:inScheme sm:ReadingStatuses .
+
+# ---------------------------------------------------------------------------
+# Properties of a measure
+
+sm:measureId a owl:DatatypeProperty ;
+    rdfs:label "measure identifier" ;
+    rdfs:comment "The measure's identifier in the measures file, such as cycle-time." ;
+    rdfs:domain sm:Measure ; rdfs:range xsd:string .
+
+sm:definitionVersion a owl:DatatypeProperty ;
+    rdfs:label "definition version" ;
+    rdfs:comment "The semantic version of the measure's definition. A changed definition raises it, and readings under different versions are never one series." ;
+    rdfs:domain sm:Measure ; rdfs:range xsd:string .
+
+sm:measureKind a owl:ObjectProperty ;
+    rdfs:label "kind" ;
+    rdfs:comment "Whether the measure is a time, a rate or a count, a concept of sm:MeasureKinds." ;
+    rdfs:domain sm:Measure ; rdfs:range skos:Concept .
+
+sm:dimension a owl:ObjectProperty ;
+    rdfs:label "dimension" ;
+    rdfs:comment "The dimension of delivery the measure reads, a concept of sm:Dimensions." ;
+    rdfs:domain sm:Measure ; rdfs:range skos:Concept .
+
+sm:unit a owl:DatatypeProperty ;
+    rdfs:label "unit" ;
+    rdfs:comment "The unit a reading's value is in, such as hours or percent." ;
+    rdfs:domain sm:Measure ; rdfs:range xsd:string .
+
+sm:minimumEvidence a owl:DatatypeProperty ;
+    rdfs:label "minimum evidence" ;
+    rdfs:comment "The fewest records a reading may be made from before it reports insufficient evidence instead of a value." ;
+    rdfs:domain sm:Measure ; rdfs:range xsd:integer .
+
+sm:maximumAgeSeconds a owl:DatatypeProperty ;
+    rdfs:label "maximum age in seconds" ;
+    rdfs:comment "How old the readings may be before they are reported stale." ;
+    rdfs:domain sm:Measure ; rdfs:range xsd:integer .
+
+sm:computedFrom a owl:ObjectProperty ;
+    rdfs:label "computed from" ;
+    rdfs:comment "A kind of event the measure is computed from. No measure is computed from anything else." ;
+    rdfs:domain sm:Measure ; rdfs:range sm:EventType .
+
+sm:startsAt a owl:ObjectProperty ;
+    rdfs:subPropertyOf sm:computedFrom ;
+    rdfs:label "starts at" ;
+    rdfs:comment "The event that starts a time measure's clock." ;
+    rdfs:domain sm:Measure ; rdfs:range sm:EventType .
+
+sm:stopsAt a owl:ObjectProperty ;
+    rdfs:subPropertyOf sm:computedFrom ;
+    rdfs:label "stops at" ;
+    rdfs:comment "The event that stops a time measure's clock." ;
+    rdfs:domain sm:Measure ; rdfs:range sm:EventType .
+
+sm:countsOver a owl:ObjectProperty ;
+    rdfs:subPropertyOf sm:computedFrom ;
+    rdfs:label "counts over" ;
+    rdfs:comment "The event whose records make a rate's denominator, or a count's tally." ;
+    rdfs:domain sm:Measure ; rdfs:range sm:EventType .
+
+sm:evidenceFor a owl:ObjectProperty ;
+    rdfs:label "evidence for" ;
+    rdfs:comment "A move whose lapse a movement in this measure would show." ;
+    rdfs:domain sm:Measure ; rdfs:range sm:Move .
+
+sm:balancedBy a owl:ObjectProperty , owl:SymmetricProperty ;
+    rdfs:label "balanced by" ;
+    rdfs:comment "A measure read beside this one, so that neither is improved at the other's cost: speed against stability, or throughput against assurance." ;
+    rdfs:domain sm:Measure ; rdfs:range sm:Measure .
+
+sm:eventName a owl:DatatypeProperty ;
+    rdfs:label "event name" ;
+    rdfs:comment "The event's type as the event files write it, such as deployment.succeeded." ;
+    rdfs:domain sm:EventType ; rdfs:range xsd:string .
+
+sm:moveId a owl:DatatypeProperty ;
+    rdfs:label "move identifier" ;
+    rdfs:comment "The move's identifier, such as S-ship-02." ;
+    rdfs:domain sm:Move ; rdfs:range xsd:string .
+
+# ---------------------------------------------------------------------------
+# Properties of a reading
+
+sm:ofMeasure a owl:ObjectProperty ;
+    rdfs:label "of measure" ;
+    rdfs:comment "The measure this reading reads." ;
+    rdfs:domain sm:Reading ; rdfs:range sm:Measure .
+
+sm:period a owl:DatatypeProperty ;
+    rdfs:label "period" ;
+    rdfs:comment "A calendar month, YYYY-MM, or a rolling window to the as-of date, rolling-Nd." ;
+    rdfs:domain sm:Reading ; rdfs:range xsd:string .
+
+sm:readUnder a owl:DatatypeProperty ;
+    rdfs:label "read under" ;
+    rdfs:comment "The version of the measure's definition the reading was read under." ;
+    rdfs:domain sm:Reading ; rdfs:range xsd:string .
+
+sm:asOf a owl:DatatypeProperty ;
+    rdfs:label "as of" ;
+    rdfs:comment "The date the reading was computed to." ;
+    rdfs:domain sm:Reading ; rdfs:range xsd:date .
+
+sm:readingStatus a owl:ObjectProperty ;
+    rdfs:label "status" ;
+    rdfs:comment "Whether the reading could be read, a concept of sm:ReadingStatuses." ;
+    rdfs:domain sm:Reading ; rdfs:range skos:Concept .
+
+sm:evidenceCount a owl:DatatypeProperty ;
+    rdfs:label "evidence count" ;
+    rdfs:comment "How many records the reading was made from, given even when it cannot be read." ;
+    rdfs:domain sm:Reading ; rdfs:range xsd:integer .
+
+sm:value a owl:DatatypeProperty ;
+    rdfs:label "value" ;
+    rdfs:comment "The reading, in the measure's unit: the median for a time. Absent when the reading cannot be read." ;
+    rdfs:domain sm:Reading ; rdfs:range xsd:decimal .
+
+sm:median a owl:DatatypeProperty ;
+    rdfs:label "median" ;
+    rdfs:comment "A time measure's median." ;
+    rdfs:domain sm:Reading ; rdfs:range xsd:decimal .
+
+sm:p85 a owl:DatatypeProperty ;
+    rdfs:label "85th percentile" ;
+    rdfs:comment "A time measure's 85th percentile, by linear interpolation between the closest ranks." ;
+    rdfs:domain sm:Reading ; rdfs:range xsd:decimal .
+
+sm:numerator a owl:DatatypeProperty ;
+    rdfs:label "numerator" ;
+    rdfs:comment "A rate's records that meet its condition." ;
+    rdfs:domain sm:Reading ; rdfs:range xsd:integer .
+
+sm:denominator a owl:DatatypeProperty ;
+    rdfs:label "denominator" ;
+    rdfs:comment "A rate's population." ;
+    rdfs:domain sm:Reading ; rdfs:range xsd:integer .
+
+# ---------------------------------------------------------------------------
+# The event types
+
+sm:WorkItemStarted a sm:EventType ; rdfs:label "Work item started" ; sm:eventName "work_item.started" .
+sm:WorkItemDone a sm:EventType ; rdfs:label "Work item done" ; sm:eventName "work_item.done" .
+sm:ChangeCommitted a sm:EventType ; rdfs:label "Change committed" ; sm:eventName "change.committed" .
+sm:DeploymentSucceeded a sm:EventType ; rdfs:label "Production deployment" ; sm:eventName "deployment.succeeded" .
+sm:DeploymentUnplanned a sm:EventType ; rdfs:label "Unplanned deployment" ; sm:eventName "deployment.unplanned" .
+sm:DeploymentChecked a sm:EventType ; rdfs:label "Deployment check result" ; sm:eventName "deployment.checked" .
+sm:FailureAttributed a sm:EventType ; rdfs:label "Failure attributed to a deployment" ; sm:eventName "failure.attributed" .
+sm:FailureRecovered a sm:EventType ; rdfs:label "Failure recovered" ; sm:eventName "failure.recovered" .
+sm:IncidentOpened a sm:EventType ; rdfs:label "Incident opened" ; sm:eventName "incident.opened" .
+sm:IncidentResolved a sm:EventType ; rdfs:label "Incident resolved" ; sm:eventName "incident.resolved" .
+sm:ObligationDischarged a sm:EventType ; rdfs:label "Obligation discharged at a release" ; sm:eventName "obligation.discharged" .
+sm:ObligationOutstanding a sm:EventType ; rdfs:label "Obligation outstanding at a release" ; sm:eventName "obligation.outstanding" .
+
+# ---------------------------------------------------------------------------
+# The moves the measures are evidence for
+
+sm:S-method-05 a sm:Move ; sm:moveId "S-method-05" ; rdfs:label "One change in flight, starting in the specification" .
+sm:S-method-06 a sm:Move ; sm:moveId "S-method-06" ; rdfs:label "The verdict is written as the next Scope" .
+sm:S-specify-05 a sm:Move ; sm:moveId "S-specify-05" ; rdfs:label "Tasks small enough to state their own check" .
+sm:S-specify-06 a sm:Move ; sm:moveId "S-specify-06" ; rdfs:label "Unexercised input classes and failure modes are given tests" .
+sm:S-scaffold-01 a sm:Move ; sm:moveId "S-scaffold-01" ; rdfs:label "Obligations selected from the constitution's principles" .
+sm:S-scaffold-05 a sm:Move ; sm:moveId "S-scaffold-05" ; rdfs:label "Each obligation's check shown to go red before it is trusted" .
+sm:S-scaffold-06 a sm:Move ; sm:moveId "S-scaffold-06" ; rdfs:label "Obligation checks run from the first commit" .
+sm:S-ship-02 a sm:Move ; sm:moveId "S-ship-02" ; rdfs:label "The enforced layer runs before release" .
+sm:S-ship-04 a sm:Move ; sm:moveId "S-ship-04" ; rdfs:label "The release is instrumented" .
+sm:S-ship-07 a sm:Move ; sm:moveId "S-ship-07" ; rdfs:label "Test first" .
+sm:S-ship-08 a sm:Move ; sm:moveId "S-ship-08" ; rdfs:label "A failure is traced to its root cause before any fix" .
+sm:S-ship-09 a sm:Move ; sm:moveId "S-ship-09" ; rdfs:label "Review by somebody who did not build the change" .
+sm:S-ship-10 a sm:Move ; sm:moveId "S-ship-10" ; rdfs:label "No claim of done without fresh evidence" .
+
+# ---------------------------------------------------------------------------
+# The measures. Each matches its definition in ../references/definitions.md
+# and in the script; a test holds the three together.
+
+sm:CycleTime a sm:Measure ;
+    rdfs:label "Cycle time" ;
+    sm:measureId "cycle-time" ; sm:definitionVersion "1.0.0" ;
+    sm:measureKind sm:Time ; sm:dimension sm:Throughput ; sm:unit "days" ;
+    sm:minimumEvidence 5 ; sm:maximumAgeSeconds 604800 ;
+    sm:startsAt sm:WorkItemStarted ; sm:stopsAt sm:DeploymentSucceeded ;
+    sm:evidenceFor sm:S-specify-05 , sm:S-method-05 ;
+    sm:balancedBy sm:ChangeFailureRate .
+
+sm:ChangeLeadTime a sm:Measure ;
+    rdfs:label "Change lead time" ;
+    sm:measureId "change-lead-time" ; sm:definitionVersion "1.0.0" ;
+    sm:measureKind sm:Time ; sm:dimension sm:Throughput ; sm:unit "hours" ;
+    sm:minimumEvidence 5 ; sm:maximumAgeSeconds 604800 ;
+    sm:startsAt sm:ChangeCommitted ; sm:stopsAt sm:DeploymentSucceeded ;
+    sm:evidenceFor sm:S-method-05 , sm:S-specify-05 ;
+    sm:balancedBy sm:ReworkRate .
+
+sm:DeploymentFrequency a sm:Measure ;
+    rdfs:label "Deployment frequency" ;
+    sm:measureId "deployment-frequency" ; sm:definitionVersion "1.0.0" ;
+    sm:measureKind sm:Count ; sm:dimension sm:Throughput ; sm:unit "deployments per week" ;
+    sm:minimumEvidence 1 ; sm:maximumAgeSeconds 604800 ;
+    sm:countsOver sm:DeploymentSucceeded ;
+    sm:evidenceFor sm:S-method-05 , sm:S-method-06 ;
+    sm:balancedBy sm:ChangeFailureRate .
+
+sm:FailedDeploymentRecoveryTime a sm:Measure ;
+    rdfs:label "Failed deployment recovery time" ;
+    sm:measureId "failed-deployment-recovery-time" ; sm:definitionVersion "1.0.0" ;
+    sm:measureKind sm:Time ; sm:dimension sm:Throughput ; sm:unit "hours" ;
+    sm:minimumEvidence 3 ; sm:maximumAgeSeconds 604800 ;
+    sm:startsAt sm:DeploymentSucceeded ; sm:stopsAt sm:FailureRecovered ;
+    sm:computedFrom sm:FailureAttributed ;
+    sm:evidenceFor sm:S-ship-04 , sm:S-ship-08 ;
+    sm:balancedBy sm:ChangeFailureRate .
+
+sm:ChangeFailureRate a sm:Measure ;
+    rdfs:label "Change failure rate" ;
+    sm:measureId "change-failure-rate" ; sm:definitionVersion "1.0.0" ;
+    sm:measureKind sm:Rate ; sm:dimension sm:Instability ; sm:unit "percent" ;
+    sm:minimumEvidence 5 ; sm:maximumAgeSeconds 604800 ;
+    sm:countsOver sm:DeploymentSucceeded ;
+    sm:computedFrom sm:FailureAttributed ;
+    sm:evidenceFor sm:S-ship-02 , sm:S-ship-07 , sm:S-ship-09 ;
+    sm:balancedBy sm:DeploymentFrequency .
+
+sm:ReworkRate a sm:Measure ;
+    rdfs:label "Rework rate" ;
+    sm:measureId "rework-rate" ; sm:definitionVersion "1.0.0" ;
+    sm:measureKind sm:Rate ; sm:dimension sm:Instability ; sm:unit "percent" ;
+    sm:minimumEvidence 5 ; sm:maximumAgeSeconds 604800 ;
+    sm:countsOver sm:DeploymentSucceeded ;
+    sm:computedFrom sm:DeploymentUnplanned ;
+    sm:evidenceFor sm:S-ship-08 , sm:S-specify-06 , sm:S-ship-02 ;
+    sm:balancedBy sm:ChangeLeadTime .
+
+sm:ReleasesPastFailedCheck a sm:Measure ;
+    rdfs:label "Releases shipped past a failed check" ;
+    sm:measureId "releases-past-failed-check" ; sm:definitionVersion "1.0.0" ;
+    sm:measureKind sm:Rate ; sm:dimension sm:Assurance ; sm:unit "percent" ;
+    sm:minimumEvidence 5 ; sm:maximumAgeSeconds 604800 ;
+    sm:countsOver sm:DeploymentChecked ;
+    sm:evidenceFor sm:S-ship-02 , sm:S-ship-10 ;
+    sm:balancedBy sm:DeploymentFrequency .
+
+sm:ObligationsDischarged a sm:Measure ;
+    rdfs:label "Obligations discharged" ;
+    sm:measureId "obligations-discharged" ; sm:definitionVersion "1.0.0" ;
+    sm:measureKind sm:Rate ; sm:dimension sm:Assurance ; sm:unit "percent" ;
+    sm:minimumEvidence 5 ; sm:maximumAgeSeconds 604800 ;
+    sm:countsOver sm:ObligationDischarged , sm:ObligationOutstanding ;
+    sm:evidenceFor sm:S-scaffold-01 , sm:S-scaffold-05 , sm:S-scaffold-06 ;
+    sm:balancedBy sm:ChangeLeadTime .

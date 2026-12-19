@@ -1,0 +1,27 @@
+# Two readings as `measures.py rdf` writes them: one readable, one with too
+# little evidence, which says so and carries no value.
+@prefix sm: <https://dromologue.ai/ns/sloop-measures#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<urn:sloop-measures:2026-12-16:change-lead-time/rolling-30d>
+    a sm:Reading ;
+    sm:ofMeasure sm:ChangeLeadTime ;
+    sm:period "rolling-30d" ;
+    sm:readUnder "1.0.0" ;
+    sm:asOf "2026-12-16"^^xsd:date ;
+    sm:readingStatus sm:Readable ;
+    sm:evidenceCount 12 ;
+    sm:value "18.5"^^xsd:decimal ;
+    sm:median "18.5"^^xsd:decimal ;
+    sm:p85 "40.25"^^xsd:decimal .
+
+<urn:sloop-measures:2026-12-16:rework-rate/2026-12>
+    a sm:Reading ;
+    sm:ofMeasure sm:ReworkRate ;
+    sm:period "2026-12" ;
+    sm:readUnder "1.0.0" ;
+    sm:asOf "2026-12-16"^^xsd:date ;
+    sm:readingStatus sm:InsufficientEvidence ;
+    sm:evidenceCount 3 ;
+    sm:numerator 1 ;
+    sm:denominator 3 .

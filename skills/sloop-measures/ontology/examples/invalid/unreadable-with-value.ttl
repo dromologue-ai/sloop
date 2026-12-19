@@ -1,0 +1,15 @@
+# Planted fault: a reading with too little evidence still prints a number.
+@prefix sm: <https://dromologue.ai/ns/sloop-measures#> .
+@prefix so: <https://skill-ontology.ai/ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<urn:example:reading> so:breaks sm:UnreadableHasNoValueShape .
+
+<urn:example:reading>
+    a sm:Reading ;
+    sm:ofMeasure sm:ChangeFailureRate ;
+    sm:period "2026-12" ;
+    sm:readUnder "1.0.0" ;
+    sm:readingStatus sm:InsufficientEvidence ;
+    sm:evidenceCount 2 ;
+    sm:value "50.0"^^xsd:decimal .

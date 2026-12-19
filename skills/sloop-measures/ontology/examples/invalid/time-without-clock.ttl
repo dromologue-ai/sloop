@@ -1,0 +1,19 @@
+# Planted fault: a time measure that does not say what starts and stops its
+# clock, so two readers would time it two ways.
+@prefix sm: <https://dromologue.ai/ns/sloop-measures#> .
+@prefix so: <https://skill-ontology.ai/ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<urn:example:measure> so:breaks sm:MeasureShape .
+
+<urn:example:measure>
+    a sm:Measure ;
+    rdfs:label "Review time" ;
+    sm:measureId "review-time" ;
+    sm:definitionVersion "1.0.0" ;
+    sm:measureKind sm:Time ;
+    sm:dimension sm:Throughput ;
+    sm:unit "hours" ;
+    sm:minimumEvidence 5 ;
+    sm:maximumAgeSeconds 604800 ;
+    sm:evidenceFor sm:S-ship-09 .
