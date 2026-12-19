@@ -1,0 +1,120 @@
+---
+name: sloop-measures-install
+description: >
+  Setting up the S Loop delivery measures in any git repository in one step,
+  with or without the rest of the S Loop. Reads the repository first (its
+  release tags, handovers, deployment workflows, CI and the work item keys in
+  its commits), copies the measures skill to where the team's agent reads
+  skills, writes the measures configuration and a nightly job, and shows the
+  first readings without saving them. Load when someone asks to install, add,
+  set up or turn on delivery measures, DORA-style metrics, cycle time or lead
+  time for a repository.
+license: CC-BY-4.0
+metadata:
+  version: "1.0.0"
+  kind: install
+  ontology: "https://dromologue.ai/ns/sloop#"
+  ontology-version: "1.0.0"
+  skill-o: "1.2"
+---
+
+# Install the measures: one step, any repository
+
+This skill puts the measures skill,
+[`../sloop-measures/SKILL.md`](../sloop-measures/SKILL.md), into a repository
+and gets it reading. It works on its own. A team that uses none of the other
+S Loop skills still gets every measure its records can support, and a measure
+whose source is missing says so rather than showing a number it cannot stand
+behind.
+
+The work is done by one script, `scripts/install.py`, which needs Python 3.10
+or later and git, and nothing else. It changes files in the working tree only.
+It commits nothing and pushes nothing, so everything it writes goes through the
+team's usual review.
+
+## What the agent does
+
+1. **Read before asking.** Run
+   `python3 scripts/install.py --target <repository> --plan`. It prints what it
+   found and what it would do, and changes nothing. It finds the release tags
+   and the narrowest pattern that covers them, any S Loop handovers, deployment
+   workflows, whether the remote is on GitHub, and the work item keys that
+   commits mention most.
+2. **Ask only what the plan could not settle.** Usually that is one question:
+   whether the work item keys the plan names (for example `SHOP`) are Jira
+   projects the team wants read for cycle time. Ask about deployments only when
+   the plan names deployment workflows and the team does not release by tag.
+   Do not ask about anything the plan already shows.
+3. **Install.** Run the same command without `--plan`, adding any answers as
+   flags: `--jira-project SHOP`, `--deployments recorded`, `--tag-pattern`,
+   `--handover-glob`, `--checks none` or `--ci none`. Pass `--skills-dir` only
+   when the team's agent reads skills from somewhere other than
+   `.claude/skills` (Claude Code) or `.agents/skills` (most other agents).
+4. **Report.** Give the person the first readings the script printed, say
+   which measures cannot be read yet and why, and name the files to commit.
+   When Jira was chosen, tell them to add `JIRA_BASE_URL`, `JIRA_EMAIL` and
+   `JIRA_API_TOKEN` as repository secrets for a read-only account.
+
+A second run keeps the team's configuration and nightly job as they are, and
+replaces only the copy of the measures skill, which is how the measures are
+upgraded. `--force` replaces the configuration and the job as well.
+
+## Where the measures skill comes from
+
+When this skill sits in the S Loop repository, or beside the measures skill,
+the script copies that copy. Otherwise it downloads the measures skill from the
+S Loop repository on GitHub at `--ref` (a release tag or `main`), unpacks it
+with path checks, and copies only the skill folder, without its tests.
+`--source <folder>` installs from a copy already on disk, which suits a
+network that cannot reach GitHub.
+
+## What it writes
+
+| Path | What it is |
+|---|---|
+| `<skills dir>/sloop-measures/` | the measures skill and its script |
+| `measures/config.json` | where deployments, work items and check results are read from |
+| `.gitignore` | one line, `.env`, so local credentials stay out of commits |
+| `.github/workflows/measures.yml` | the nightly collection, on GitHub only |
+
+The measures file itself, `measures/measures.json`, is written by the first
+nightly run on the default branch, not by the installer.
+
+## The ontology
+
+The measures and this skill share one Skill-O ontology, the S Loop ontology,
+in [`ontology/`](ontology/). Installing the measures alone still installs the
+measures' part of that practice: each measure, the events it is computed from,
+and the S Loop practices its readings are evidence for. `measures.py rdf`
+writes the readings as records of that ontology.
+
+## Acceptance criteria
+
+**AC-INST-01.** Run in a git repository with release tags and a GitHub remote,
+the installer copies the measures skill into the skills folder, writes
+`measures/config.json` and `.github/workflows/measures.yml`, and points the job
+at the installed script.
+
+**AC-INST-02.** Before writing anything, the installer reads the deployment
+source, the tag pattern, whether the remote is on GitHub and the work item
+projects that commits mention, so it asks nothing the repository already shows.
+
+**AC-INST-03.** A second run leaves the team's configuration and nightly job as
+they are unless `--force` is given.
+
+**AC-INST-04.** With `--plan`, the installer prints its plan and leaves the
+working tree unchanged.
+
+**AC-INST-05.** The installed measures skill runs with no other S Loop skill
+beside it.
+
+**AC-INST-06.** Run outside a git repository, the installer refuses, says why,
+and exits with status 1.
+
+## References
+
+- [`scripts/install.py`](scripts/install.py), the installer, MIT licensed.
+- [`../sloop-measures/references/setup.md`](../sloop-measures/references/setup.md),
+  the full setup the installer automates, for anything it does not cover.
+- [`../sloop-measures/references/definitions.md`](../sloop-measures/references/definitions.md),
+  what each measure means and when it can be read.

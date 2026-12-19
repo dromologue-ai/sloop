@@ -27,13 +27,40 @@ templates and working disciplines, so put a template in the `references/` of
 the step that produces it. Nothing in a skill should depend on one model,
 vendor or agent tool.
 
-The measures skill is the one skill that carries code. A change to
-`skills/sloop-measures/scripts/` keeps to the standard library, adds or changes
-a test bound by a `SPEC:` marker to an acceptance criterion in that skill's
-`references/definitions.md`, and passes
-`python3 -m unittest discover -s skills/sloop-measures/scripts/tests`, which
-the repository's CI runs on every pull request. A change to a measure's
+Two skills carry code. The measures script lives in
+`skills/sloop-measures/scripts/` and the installer in
+`skills/sloop-measures-install/scripts/`. A change to either keeps to the
+Python standard library, adds or changes a test bound by a `SPEC:` marker to an
+acceptance criterion (in `references/definitions.md` for the measures, and in
+the installer's `SKILL.md`), and passes its tests:
+
+```sh
+python3 -m unittest discover -s skills/sloop-measures/scripts/tests
+python3 -m unittest discover -s skills/sloop-measures-install/scripts/tests
+```
+
+The repository's CI runs both on every pull request. A change to a measure's
 definition raises that definition's version as well as the skill's.
+
+## The ontology
+
+Every skill carries the same Skill-O ontology, the S Loop ontology, in its own
+`ontology/` folder, so that a skill copied alone still declares its part of the
+practice. Edit only the copy at the top of the repository, in `ontology/`, and
+never the copies inside the skills. Then run
+
+```sh
+python3 tools/sloop_ontology.py
+```
+
+which writes the skills and their moves into the generated region of
+`ontology/ontology.ttl` from each `SKILL.md`, and copies the folder into every
+skill. CI fails if any copy differs (`python3 tools/sloop_ontology.py --check`)
+or if any skill fails `skill-o validate skills --strict`. A new measure, step,
+practice or event type is added to the ontology in the same pull request as the
+skill text that introduces it; raise `ontology-version` in every skill's front
+matter, and in `ontology/ontology.ttl`, when the ontology changes, the major
+number for anything that renames or removes a term.
 
 Write in plain British English, in the simplest language that carries the
 point. Leave out client names, company details, personal data and secrets,
@@ -47,6 +74,6 @@ in the next published version.
 
 ## Licence
 
-The repository is licensed under CC BY 4.0, except the measures script and its
-tests, which are licensed under MIT. By opening a pull request you agree that
+The repository is licensed under CC BY 4.0, except the code: the measures
+script, the installer, their tests and `tools/`, which are licensed under MIT. By opening a pull request you agree that
 your contribution is licensed the same way as the files it changes.

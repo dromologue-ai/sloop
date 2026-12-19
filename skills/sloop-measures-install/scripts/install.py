@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright 2026 dromologue.ai
+"""Install the S Loop measures in a repository, in one step.
+
+Reads the repository first, then copies the measures skill into it, writes
+measures/config.json, adds the nightly job, and shows the first readings
+without saving anything to the remote. Nothing else from the S Loop is needed.
+
+    python3 install.py --plan          # say what would be done, and change nothing
+    python3 install.py                 # do it
+    python3 install.py --jira-project PAY --skills-dir .claude/skills
+
+Python 3.10 or later and git, standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import io
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+SKILL = "sloop-measures"
+REPOSITORY = "dromologue-ai/sloop"
+ARCHIVE = "https://codeload.github.com/{repo}/tar.gz/{ref}"
+LEFT_OUT = {"tests", "__pycache__"}
+KEY = re.compile(r"\b([A-Z][A-Z0-9]{1,9})-[0-9]+\b")
+WORKFLOW = Path(".github") / "workflows" / "measures.yml"
+
+
+class Refusal(Exception):
+    """The install cannot go ahead; the message says why and what to do."""
+
+
+def git(root: Path, *args: str) -> str:
+    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise Refusal(f"git {args[0]} failed: {result.stderr.strip()[:200]}")
+    return result.stdout
+
+
+def quiet(root: Path, *args: str) -> str:
+    try:
+        return git(root, *args)
+    except Refusal:
+        return ""
+
+
+# --------------------------------------------------------------------------
+# Reading the repository before asking anything
+
+
+def tag_pattern(tags: list[str]) -> str:
+    """The narrowest of a few common patterns that covers most release tags."""
+    if not tags:
+        return ""
+    for pattern, test in (("v[0-9]*", r"^v[0-9]"), ("[0-9]*", r"^[0-9]"), ("release-*", r"^release-")):
+        if sum(1 for t in tags if re.match(test, t)) * 2 > len(tags):
+            return pattern
+    return "*"
+
+
+def detect(root: Path) -> dict[str, Any]:
+    """What the repository already shows: its remote, tags, handovers,
+    deployment workflows and the work item keys in its commits."""
+    found: dict[str, Any] = {}
+    url = quiet(root, "remote", "get-url", "origin").strip()
+    found["remote"] = bool(url)
+    found["github"] = bool(re.search(r"github\.com[:/]", url))
+    tags = [t for t in quiet(root, "tag", "--list").split() if t]
+    found["tags"] = len(tags)
+    found["tag_pattern"] = tag_pattern(tags)
+
+    handovers = sorted(
+        str(p.parent.relative_to(root))
+        for p in root.glob("**/*.md")
+        if ".git" not in p.parts and "node_modules" not in p.parts
+        and "sloop-release:" in p.read_text(encoding="utf-8", errors="ignore")
+        and "<version>" not in p.read_text(encoding="utf-8", errors="ignore")
+    )
+    found["handover_glob"] = f"{collections.Counter(handovers).most_common(1)[0][0]}/*.md" if handovers else ""
+
+    workflows = root / ".github" / "workflows"
+    deploying = []
+    if workflows.is_dir():
+        for path in sorted(workflows.glob("*.y*ml")):
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            if re.search(r"environment:\s*['\"]?production|\bdeploy", text, re.I) and path.name != "measures.yml":
+                deploying.append(str(path.relative_to(root)))
+    found["deployment_workflows"] = deploying
+
+    if tags:
+        found["deployments"] = "tags"
+    elif found["handover_glob"]:
+        found["deployments"] = "handovers"
+    elif deploying:
+        found["deployments"] = "recorded"
+    else:
+        found["deployments"] = "tags"
+
+    subjects = quiet(root, "log", "-500", "--format=%s%n%b")
+    counts = collections.Counter(KEY.findall(subjects))
+    found["work_item_projects"] = [k for k, n in counts.most_common(5) if n >= 3]
+
+    if (root / ".claude").is_dir() or (root / "CLAUDE.md").exists():
+        found["skills_dir"] = ".claude/skills"
+    else:
+        found["skills_dir"] = ".agents/skills"
+    return found
+
+
+# --------------------------------------------------------------------------
+# Getting the measures skill
+
+
+def local_source() -> Path | None:
+    """The measures skill beside this one, when the S Loop repository is here."""
+    candidate = Path(__file__).resolve().parents[2] / SKILL
+    return candidate if (candidate / "SKILL.md").exists() else None
+
+
+def fetch(ref: str, into: Path) -> Path:
+    """Download the S Loop at `ref` and unpack only the measures skill."""
+    url = ARCHIVE.format(repo=REPOSITORY, ref=ref)
+    try:
+        with urllib.request.urlopen(url, timeout=120) as response:
+            data = response.read()
+    except OSError as error:
+        raise Refusal(f"could not download {url}: {error}. Pass --source with a copy of skills/{SKILL}.") from None
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        for member in archive.getmembers():
+            parts = PurePosixPath(member.name).parts
+            if len(parts) < 4 or parts[1:3] != ("skills", SKILL):
+                continue
+            if ".." in parts or member.issym() or member.islnk() or not (member.isfile() or member.isdir()):
+                continue
+            target = into.joinpath(*parts[2:])
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source = archive.extractfile(member)
+            if source is not None:
+                target.write_bytes(source.read())
+    skill = into / "skills" / SKILL
+    if not (skill / "SKILL.md").exists():
+        raise Refusal(f"the download from {url} holds no skills/{SKILL}")
+    return skill
+
+
+def copy_skill(source: Path, target: Path) -> None:
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(source, target, ignore=lambda _, names: [n for n in names if n in LEFT_OUT])
+
+
+# --------------------------------------------------------------------------
+# Installing
+
+
+def workflow_text(skill: Path, script: str) -> str:
+    text = (skill / "references" / "workflow-example.yml").read_text(encoding="utf-8")
+    text = re.sub(r"MEASURES_SCRIPT: \S+", f"MEASURES_SCRIPT: {script}", text, count=1)
+    return text
+
+
+def measures(root: Path, script: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(script), "--root", str(root), *args],
+        capture_output=True, text=True, check=False,
+    )
+
+
+def summary(output: str) -> list[str]:
+    """One line per measure, from a dry-run collection, for the person to read."""
+    try:
+        data = json.loads(output)
+    except ValueError:
+        return ["The first collection printed no readings."]
+    lines = []
+    for reading in data.get("readings", []):
+        if reading["period"] != "rolling-90d":
+            continue
+        name = reading["measure"].replace("-", " ")
+        if reading["status"] == "ok":
+            lines.append(f"  {name}: {reading['value']} (from {reading['n']} records)")
+        else:
+            lines.append(f"  {name}: cannot be read yet, {reading['status'].replace('_', ' ')}")
+    quality = data.get("quality", {})
+    lines.append(f"  {quality.get('deployments', 0)} deployments found.")
+    return lines
+
+
+def repo_root(target: str) -> Path:
+    top = quiet(Path(target).resolve(), "rev-parse", "--show-toplevel").strip()
+    if not top:
+        raise Refusal(f"{target} is not a git repository: run this from inside the repository to measure.")
+    return Path(top)
+
+
+def install(args: argparse.Namespace) -> list[str]:
+    root = repo_root(args.target)
+    if sys.version_info < (3, 10):
+        raise Refusal("the measures need Python 3.10 or later.")
+    found = detect(root)
+    skills_dir = args.skills_dir or found["skills_dir"]
+    deployments = args.deployments or found["deployments"]
+    pattern = args.tag_pattern or found["tag_pattern"] or "v*"
+    checks = args.checks or ("github" if found["github"] else "none")
+    ci = args.ci or ("github" if found["github"] or (root / ".github").is_dir() else "none")
+    target = root / skills_dir / SKILL
+    script_rel = f"{skills_dir}/{SKILL}/scripts/measures.py"
+
+    plan = [
+        f"Repository: {root}",
+        f"Copy the measures skill to {skills_dir}/{SKILL}/"
+        + (" (replacing the copy there)" if target.exists() else ""),
+        f"Deployments read from: {deployments}"
+        + (f", tags matching {pattern} ({found['tags']} tags now)" if deployments == "tags" else "")
+        + (f", handovers in {args.handover_glob or found['handover_glob']}" if deployments == "handovers" else ""),
+        "Work items: " + (f"Jira projects {', '.join(args.jira_project)}" if args.jira_project
+                          else "none, so cycle time reads 'no source'"
+                          + (f" (commits mention {', '.join(found['work_item_projects'])}: pass "
+                             "--jira-project to read them)" if found["work_item_projects"] else "")),
+        f"Check results: {checks}",
+        f"Nightly job: {WORKFLOW}" if ci == "github" else
+        "Nightly job: none written; run `measures.py collect` nightly from your scheduler",
+    ]
+    if not found["remote"]:
+        plan.append("No remote named origin: the measures live on the remote, so add one before the first collection.")
+    if found["deployment_workflows"] and deployments != "recorded":
+        plan.append("Deployment workflows found: " + ", ".join(found["deployment_workflows"])
+                    + ". Tags stay the source; switch to recorded deployments with --deployments recorded.")
+    if args.plan:
+        return ["Plan, nothing changed:"] + ["  " + line for line in plan]
+
+    done = ["Installed the S Loop measures:"] + ["  " + line for line in plan]
+    with tempfile.TemporaryDirectory(prefix="sloop-measures-install-") as tmp:
+        source = Path(args.source).resolve() if args.source else (local_source() if not args.ref else None)
+        if source is None:
+            source = fetch(args.ref or "main", Path(tmp))
+        if not (source / "SKILL.md").exists():
+            raise Refusal(f"{source} is not the measures skill: it holds no SKILL.md.")
+        copy_skill(source, target)
+    script = target / "scripts" / "measures.py"
+
+    init = ["init", "--deployments", deployments, "--tag-pattern", pattern, "--checks", checks]
+    if args.handover_glob or found["handover_glob"]:
+        init += ["--handover-glob", args.handover_glob or found["handover_glob"]]
+    for key in args.jira_project:
+        init += ["--jira-project", key]
+    if args.force:
+        init.append("--force")
+    result = measures(root, script, *init)
+    done += ["  " + line for line in result.stdout.strip().splitlines() if line.startswith(("Wrote", "Added", "measures"))]
+    if "already exists" in result.stdout:
+        done.append("  measures/config.json already exists and was left as it is (use --force to replace it).")
+
+    if ci == "github":
+        workflow = root / WORKFLOW
+        if workflow.exists() and not args.force:
+            done.append(f"  {WORKFLOW} already exists and was left as it is (use --force to replace it).")
+        else:
+            workflow.parent.mkdir(parents=True, exist_ok=True)
+            workflow.write_text(workflow_text(target, script_rel), encoding="utf-8")
+            done.append(f"  Wrote {WORKFLOW}.")
+
+    first = measures(root, script, "--local", "collect", "--dry-run")
+    done.append("The first readings, over 90 days, saved nowhere:")
+    done += summary(first.stdout)
+    done += [
+        "Next:",
+        f"  Commit {skills_dir}/{SKILL}/, measures/config.json, .gitignore"
+        + (f" and {WORKFLOW}" if ci == "github" else "") + " through your usual review.",
+        "  Once merged, the nightly job keeps one shared measures file on the default branch.",
+    ]
+    if args.jira_project:
+        done.append("  Add JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN as repository secrets for a read-only account.")
+    return done
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="install.py", description=__doc__.split("\n\n")[0])
+    parser.add_argument("--target", default=".", help="the repository to install into (default: here)")
+    parser.add_argument("--plan", action="store_true", help="say what would be done, and change nothing")
+    parser.add_argument("--skills-dir", default="", help="where the agent reads skills from (default: detected)")
+    parser.add_argument("--source", default="", help="a copy of skills/sloop-measures to install from")
+    parser.add_argument("--ref", default="", help="the S Loop release or branch to download (default: main)")
+    parser.add_argument("--deployments", choices=["tags", "recorded", "handovers"], default="")
+    parser.add_argument("--tag-pattern", default="")
+    parser.add_argument("--handover-glob", default="")
+    parser.add_argument("--jira-project", action="append", default=[], help="a Jira project key; repeat for more")
+    parser.add_argument("--checks", choices=["none", "github"], default="")
+    parser.add_argument("--ci", choices=["none", "github"], default="", help="write the nightly job for this CI")
+    parser.add_argument("--force", action="store_true", help="replace an existing configuration and job")
+    parser.add_argument("--detect", action="store_true", help="print what the repository shows, as JSON, and stop")
+    args = parser.parse_args(argv)
+    try:
+        if args.detect:
+            print(json.dumps(detect(repo_root(args.target)), indent=2))
+            return 0
+        print("\n".join(install(args)))
+        return 0
+    except Refusal as refusal:
+        print(f"Not installed: {refusal}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

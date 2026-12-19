@@ -633,6 +633,9 @@ sloop:S-measures-05 a sloop:Move ; arc:typeName "move" ; sloop:moveId "S-measure
 sloop:S-measures-06 a sloop:Move ; arc:typeName "move" ; sloop:moveId "S-measures-06" ; sloop:statedBy sloop:sloop-measures ;
     rdfs:label "Each measure names the moves whose lapse it would show, and its reading is taken into the next Scope of the way of working." .
 
+sloop:sloop-measures-install a sloop:Skill ; arc:typeName "skill" ;
+    rdfs:label "sloop-measures-install" ; sloop:skillName "sloop-measures-install" .
+
 sloop:sloop-method a sloop:Skill ; arc:typeName "skill" ;
     rdfs:label "sloop-method" ; sloop:skillName "sloop-method" ;
     sloop:governs sloop:Scope , sloop:Scaffold , sloop:Specify , sloop:Ship .

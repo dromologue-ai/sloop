@@ -26,7 +26,7 @@ releasing are weighted differently step by step, not owned one per step.
    └───────────────  the verdict is the next change  ───────────────┘
 ```
 
-## The seven skills
+## The eight skills
 
 | Skill | What it does |
 |---|---|
@@ -36,7 +36,8 @@ releasing are weighted differently step by step, not owned one per step.
 | [sloop-specify](skills/sloop-specify/SKILL.md) | Declare intent, clarify what two readers could read two ways, and bind every criterion to a check |
 | [sloop-ship](skills/sloop-ship/SKILL.md) | Implement test first, validate, release instrumented, read the verdict, and draft the delta that opens the next Scope |
 | [sloop-practices](skills/sloop-practices/SKILL.md) | Choose which working practices a change runs: inferred at Scope, validated at Scaffold |
-| [sloop-measures](skills/sloop-measures/SKILL.md) | Measure how well the loop runs across many changes, cycle time and change failure rate first, computed from the team's own records into one shared file on the remote |
+| [sloop-measures](skills/sloop-measures/SKILL.md) | Measure how well delivery runs across many changes, eight measures computed from the team's own records into one shared file on the remote |
+| [sloop-measures-install](skills/sloop-measures-install/SKILL.md) | Set the measures up in any repository in one step, with or without the rest of the S Loop |
 
 Each step carries its working disciplines in its own text, so a step copied
 alone arrives with them. Scope reads before it asks and plays the hypothesis
@@ -48,16 +49,18 @@ and makes no claim of done without fresh evidence.
 The templates each step produces sit in `references/` beneath that step,
 because a skill is the unit that travels. A full run of one change, from Scope
 to verdict, is in the
-[worked example](skills/sloop-method/references/worked-example.md).
+[worked example](skills/sloop-method/references/worked-example.md). Plain
+explainers of every practice and measure, written for people new to them, are
+in [docs/explainers](docs/explainers/README.md).
 
-## Using it
+## Setting up the S Loop
 
 Each folder under `skills/` is a self-contained skill: a `SKILL.md` with a short
-front matter block, and its references. Copy the seven folders into the skills
-directory your agent reads, or point the agent at them, and say "run this
-change through the S Loop". Nothing here depends on one model, vendor or agent
-tool, and the skills read as plain documents for a team running the loop by
-hand.
+front matter block, its references, and its `ontology/`. Copy the folders into
+the skills directory your agent reads (where that is for each tool is set out
+below), open a repository, and say "run this change through the S Loop".
+Nothing here depends on one model, vendor or agent tool, and the skills read as
+plain documents for a team running the loop by hand.
 
 The loop asks for a tier before it starts. **Guided** runs every phase and suits
 a first change; **Standard** is the default; **Lean** keeps the spine and drops
@@ -73,24 +76,111 @@ handover for each release, and `lessons.md`. Where each one lives is in
 [files.md](skills/sloop-method/references/files.md), and the phrases that run
 each step are in [commands.md](skills/sloop-method/references/commands.md).
 
-## Measures
+## Setting up the measures
 
-The six method skills govern one change; the measures skill reads the loop
-across many. It defines each measure once, in vendor-neutral terms, and a small
-script computes every figure from dated events read out of git, the deployment
-record, the work tracker and the incident record. The first adapter is Jira
-Cloud, and a Confluence page can be generated from the result. A repository
-has one set of measures, `measures/measures.json` and its monthly event files,
-kept on the remote's default branch: every person, agent and scheduled job
-fetches that copy and pushes updates straight back to it. A measurement never
-blocks a change. The definitions, and the acceptance criteria the script is
-tested against, are in
-[definitions.md](skills/sloop-measures/references/definitions.md); setting up
-is in [setup.md](skills/sloop-measures/references/setup.md).
+The six method skills govern one change; the measures read delivery across
+many. They work in any git repository, whether or not the team runs the S Loop.
+Eight measures are defined once, in vendor-neutral terms: cycle time, change
+lead time, deployment frequency, change failure rate, rework rate, failed
+deployment recovery time, releases shipped past a failed check, and
+obligations discharged. A small Python script, using only the standard
+library, computes every figure from dated events read out of git, the
+deployment record, the CI check results, the work tracker and the incident
+record. A measure whose source is missing reads "no source" rather than a
+number nobody can stand behind, and a measurement never blocks a change.
+
+The quickest route is the install skill. Install the two measures skills where
+your agent reads skills, open the repository you want measured, and ask the
+agent to "set up the delivery measures for this repository". It reads the
+repository first (release tags, handovers, deployment workflows, CI and the
+work item keys in commits), asks only what it could not find, copies the
+measures skill in, writes `measures/config.json` and a nightly job, and shows
+the first readings. Without an agent, run the installer directly from a clone
+of this repository:
+
+```sh
+python3 skills/sloop-measures-install/scripts/install.py --target path/to/repo --plan
+python3 skills/sloop-measures-install/scripts/install.py --target path/to/repo
+```
+
+The first command changes nothing and says what the second will do. Neither
+commits or pushes: review and merge the files it writes as you would any
+change. Once merged, the nightly job keeps one shared measures file,
+`measures/measures.json`, on the default branch, and every person, agent and
+job reads and updates that copy. Jira Cloud is the first work tracker adapter,
+GitHub the first source of check results, and a Confluence page can be
+generated from the readings.
+
+The definitions, and the acceptance criteria the script is tested against, are
+in [definitions.md](skills/sloop-measures/references/definitions.md); the full
+manual setup, for anything the installer does not cover, is in
+[setup.md](skills/sloop-measures/references/setup.md).
+
+## Deploying the skills in your AI tool
+
+The skills follow the open [Agent Skills](https://agentskills.io) format, so the
+same folders work across tools; only where they go differs. Copy the folder of
+each skill you want, whole, including its `references/`, `scripts/` and
+`ontology/`. Project folders are committed with the repository, so everyone
+working in it gets the skills; user folders apply to every repository on one
+machine.
+
+| Tool | Project folder | User folder | Notes |
+|---|---|---|---|
+| Claude Code | `.claude/skills/` | `~/.claude/skills/` | Or package them as a plugin. [Docs](https://code.claude.com/docs/en/skills) |
+| Claude apps (claude.ai, desktop) | | | Zip each skill folder and upload it under Customize, with code execution turned on. [Docs](https://support.claude.com/en/articles/12512180-use-skills-in-claude) |
+| Claude API and Agent SDK | | | Upload each folder with `POST /v1/skills`. [Docs](https://platform.claude.com/docs/en/build-with-claude/skills-guide) |
+| OpenAI Codex | `.agents/skills/` | `~/.agents/skills/` | [Docs](https://learn.chatgpt.com/docs/build-skills) |
+| GitHub Copilot | `.github/skills/` or `.agents/skills/` | `~/.agents/skills/` | Also reads `.claude/skills/`. [Docs](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/customize-cloud-agent/add-skills) |
+| Gemini CLI | `.gemini/skills/` or `.agents/skills/` | `~/.gemini/skills/` or `~/.agents/skills/` | Or `gemini skills install`. [Docs](https://geminicli.com/docs/cli/skills/) |
+| Cursor | `.agents/skills/` | `~/.agents/skills/` | |
+| Windsurf and Devin | `.agents/skills/` | `~/.agents/skills/` | [Docs](https://docs.devin.ai/desktop/cascade/skills) |
+| Goose | `.agents/skills/` | `~/.agents/skills/` | [Docs](https://goose-docs.ai/docs/guides/context-engineering/using-skills) |
+| OpenCode | `.opencode/skills/` or `.agents/skills/` | `~/.agents/skills/` | [Docs](https://opencode.ai/docs/skills) |
+| Amp | `.agents/skills/` | `~/.agents/skills/` | Or `amp skill add`. [Docs](https://ampcode.com/manual/agent-skills) |
+
+These locations were checked in December 2026 and tools move them; the linked
+documentation is the authority. The measures run their script, so they need a
+tool that can execute Python 3.10 or later; in the Claude apps that means code
+execution must be on. The installer puts the measures skill in `.claude/skills/`
+when the repository already uses Claude Code and in `.agents/skills/` otherwise;
+pass `--skills-dir` to choose another.
+
+## The ontology: one practice across the skills
+
+Every skill is compatible with [Skill-O](https://skill-ontology.ai/) 1.2, the
+open standard for declaring what a skill is about in a formal ontology. All
+eight carry the same ontology, the S Loop ontology
+(`https://dromologue.ai/ns/sloop#`, version 1.0.0), and because they share its
+IRI and major version, Skill-O treats them as one practice: a set of skills
+that agree on what the things they talk about are.
+
+The ontology names the things the loop works with: the change, the hypothesis
+and its kill condition, the obligations and their checks, the criteria and the
+specification, the release and its verdict, the working practices, the moves
+each skill states, and the measures with the events they are computed from and
+the moves their readings are evidence for. It is modelled in colour
+archetypes, the method in the ProntoView ontology kit, with each archetype's
+usual rules attached as warnings, and its shapes state the loop's own rules as
+checkable constraints: an obligation is not confirmed by the person who
+selected it, a check has been seen to fail, a criterion is bound to a check, a
+time measure has a clock. Worked examples that keep and break each rule are in
+[`ontology/examples/`](ontology/examples/), and the design is explained in
+[`ontology/README.md`](ontology/README.md).
+
+The measures write their readings as records of that ontology with
+`measures.py rdf`, so the figures can be checked against the same rules
+(`skill-o check skills/sloop-measures readings.ttl`) and joined to anything else
+described in its terms. To validate the skills yourself:
+
+```sh
+pip install skill-o==1.2.0
+skill-o validate skills --strict
+```
 
 ## Version and source
 
-This is S Loop 2.2.0. Dromologue maintains the S Loop in its own source and
+This is S Loop 2.3.0. Dromologue maintains the S Loop in its own source and
 publishes each release here. The version is in each skill's front matter.
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 Every pull request needs the maintainer's approval before it merges.
@@ -110,6 +200,10 @@ Copyright 2026 dromologue.ai. Licensed under the
 commercially, provided you give appropriate credit, link to the licence and say
 whether you made changes.
 
-The one exception is the measures script and its tests, in
-`skills/sloop-measures/scripts/`, which are software and are licensed under the
-[MIT licence](skills/sloop-measures/scripts/LICENSE).
+The exceptions are the code: the measures script, the installer and their
+tests, in `skills/sloop-measures/scripts/` and
+`skills/sloop-measures-install/scripts/`, and the ontology tool in `tools/`.
+These are software and are licensed under the
+[MIT licence](skills/sloop-measures/scripts/LICENSE). The archetype terms in
+`ontology/imports/archetypes.ttl` come from the ProntoView ontology kit under
+CC BY 4.0.
