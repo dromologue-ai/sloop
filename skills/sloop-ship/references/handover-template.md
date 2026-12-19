@@ -9,8 +9,17 @@ Where the measures read deployments from the release handovers, put this line
 in the record, filled in, so the release is counted as a production deployment:
 
 ```markdown
-<!-- sloop-release: {"release": "<version>", "at": "<ISO 8601 time, UTC>", "sha": "<commit deployed>", "environment": "production"} -->
+<!-- sloop-release: {"release": "<version>", "at": "<ISO 8601 time, UTC>", "sha": "<commit deployed>", "environment": "production", "unplanned": false, "checks": "<passed or failed>"} -->
+<!-- sloop-obligations: {"release": "<version>", "discharged": ["<OB id>"], "outstanding": ["<OB id>"]} -->
 ```
+
+Set `"unplanned": true` when the release was made to fix or undo something in
+production, so rework rate counts it. Set `"checks"` to `"failed"` when the
+release went out with any required check on the deployed commit not passed; a
+release shipped past a failed check is counted, never hidden. The
+`sloop-obligations` line lists the selected obligations this release
+discharged and those still outstanding, from the obligations file; leave it out
+when the plan selected none.
 
 Record the dated outcome and its evidence here: what the release settled, and
 what it changes about the next change. Do not invent an outcome where the identified signal supplies no evidence.

@@ -13,8 +13,11 @@ description: >
   the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
   kind: method
+  ontology: "https://dromologue.ai/ns/sloop#"
+  ontology-version: "1.0.0"
+  skill-o: "1.2"
 ---
 
 # Scope: state the hypothesis the change tests
@@ -239,6 +242,19 @@ is written. Continue in
 ## Lessons from earlier runs
 
 **Lessons.** Every failure a run of this skill meets is a lesson: a check that refused the work, a correction from a person, a direction that overrode the skill, or a defect in what it produced. The team keeps them in `lessons.md` beside the plan, one failure and the rule it teaches a row, written by the person who met it and read at the start of every run. Each rule in force is followed until a later lesson retires it.
+
+## The ontology
+
+Every S Loop skill carries the same ontology, in
+[`ontology/ontology.ttl`](ontology/ontology.ttl), with its rules in
+[`ontology/shapes.ttl`](ontology/shapes.ttl), written to the
+[Skill-O](https://skill-ontology.ai/) open standard, so the skills form one
+practice. It names the things a run of the loop keeps records of (a change, its
+criteria and checks, its obligations, its release and verdict), the loop's
+steps, skills, moves and working practices, and the measures. When this skill
+writes a record of a change as RDF, it uses the ontology's terms and checks the
+record with `skill-o check <this skill> <records.ttl>` where the validator is
+installed; where it is not, it says the record was not checked.
 
 ## Training
 

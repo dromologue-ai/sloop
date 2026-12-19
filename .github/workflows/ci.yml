@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  measures:
+  scripts:
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -21,6 +21,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Test the measures script
         run: python3 -m unittest discover -s skills/sloop-measures/scripts/tests -v
+      - name: Test the installer
+        run: python3 -m unittest discover -s skills/sloop-measures-install/scripts/tests -v
       - name: Check the JSON references parse
         run: |
           python3 -m json.tool skills/sloop-measures/references/measures.schema.json > /dev/null
@@ -29,12 +31,55 @@ jobs:
         run: |
           python3 - <<'PY'
           import re, pathlib
-          base = pathlib.Path("skills/sloop-measures")
-          written = set(re.findall(r"\*\*(AC-[A-Z]+-\d+)\.\*\*", (base / "references/definitions.md").read_text()))
-          marked = set(re.findall(r"AC-[A-Z]+-\d+", "".join(re.findall(r"# SPEC: (.*)", (base / "scripts/tests/test_measures.py").read_text()))))
-          unbound = sorted(written - marked)
-          unknown = sorted(marked - written)
-          print("criteria:", len(written), "bound:", len(marked & written))
-          if unbound or unknown:
-              raise SystemExit(f"unbound: {unbound}; unknown: {unknown}")
+          pairs = {
+              "skills/sloop-measures": ("references/definitions.md", "scripts/tests/test_measures.py"),
+              "skills/sloop-measures-install": ("SKILL.md", "scripts/tests/test_install.py"),
+          }
+          failed = False
+          for skill, (criteria, tests) in pairs.items():
+              base = pathlib.Path(skill)
+              written = set(re.findall(r"\*\*(AC-[A-Z]+-\d+)\.\*\*", (base / criteria).read_text()))
+              marked = set(re.findall(r"AC-[A-Z]+-\d+", "".join(re.findall(r"# SPEC: (.*)", (base / tests).read_text()))))
+              unbound, unknown = sorted(written - marked), sorted(marked - written)
+              print(f"{skill}: criteria {len(written)}, bound {len(marked & written)}")
+              if unbound or unknown:
+                  print(f"  unbound: {unbound}; unknown: {unknown}")
+                  failed = True
+          raise SystemExit(1 if failed else 0)
           PY
+
+  ontology:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check every skill carries the same S Loop ontology
+        run: python3 tools/sloop_ontology.py --check
+      - name: Install the Skill-O validator
+        run: pip install skill-o==1.2.0
+      - name: Validate every skill against Skill-O 1.2
+        run: skill-o validate skills --strict
+      - name: Check the measures write records the ontology accepts
+        run: |
+          set -e
+          work=$(mktemp -d)
+          git init -q "$work/repo"
+          cd "$work/repo"
+          git config user.email ci@example.invalid
+          git config user.name ci
+          for n in 1 2 3 4 5 6 7 8; do
+            echo "$n" > file.txt
+            git add file.txt
+            made=$(date -u -d "$((40 - 4 * n)) days ago" +%Y-%m-%dT10:00:00Z)
+            shipped=$(date -u -d "$((40 - 4 * n)) days ago" +%Y-%m-%dT16:00:00Z)
+            GIT_AUTHOR_DATE="$made" GIT_COMMITTER_DATE="$made" git commit -q -m "change $n"
+            GIT_COMMITTER_DATE="$shipped" git tag -a "v1.0.$n" -m "release $n"
+          done
+          script="$GITHUB_WORKSPACE/skills/sloop-measures/scripts/measures.py"
+          python3 "$script" init --deployments tags --tag-pattern 'v*'
+          python3 "$script" --local collect
+          python3 "$script" --local rdf > "$work/readings.ttl"
+          cd "$GITHUB_WORKSPACE"
+          skill-o check skills/sloop-measures "$work/readings.ttl"

@@ -1,0 +1,19 @@
+# Planted fault: a measure that names no move whose lapse it would show, so
+# its reading cannot be taken into the next change to the way of working.
+@prefix sloop: <https://dromologue.ai/ns/sloop#> .
+@prefix so: <https://skill-ontology.ai/ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<urn:example:measure> so:breaks sloop:MeasureRule .
+
+<urn:example:measure>
+    a sloop:Measure ;
+    rdfs:label "Pull request size" ;
+    sloop:measureId "pull-request-size" ;
+    sloop:definitionVersion "1.0.0" ;
+    sloop:measureKind sloop:Count ;
+    sloop:dimension sloop:Throughput ;
+    sloop:unit "lines" ;
+    sloop:minimumEvidence 5 ;
+    sloop:maximumAgeSeconds 604800 ;
+    sloop:countsOver sloop:ChangeCommitted .

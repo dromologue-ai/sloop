@@ -19,6 +19,11 @@
     "incident_jql": "project = OPS AND issuetype = Incident"
   },
   "windows_days": [30, 90],
+  "checks": {
+    "source": "github",
+    "names": ["test", "coverage"],
+    "repository": ""
+  },
   "confluence": { "page_id": "123456789" },
   "store": { "branch": "" }
 }
