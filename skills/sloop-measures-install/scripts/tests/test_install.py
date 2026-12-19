@@ -170,3 +170,28 @@ class StopPoints(unittest.TestCase):
                                "--version-source", "tags")
             self.assertEqual(code, 1)
             self.assertIn("--version-tag-pattern", output)
+
+
+class WorkTracker(unittest.TestCase):
+    def test_the_work_tracker_is_chosen_apart_from_the_code_host(self):
+        # SPEC: AC-INST-08
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            for day in range(1, 5):
+                repo.commit(f"Add step {day} (#{10 + day})", f"2026-12-{day:02d}T08:00:00Z")
+                repo.tag(f"v1.{day}.0", f"2026-12-{day:02d}T12:00:00Z")
+            self.assertEqual(i.detect(repo.path)["github_issue_references"], 4)
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--plan")
+            self.assertIn("--work-items github", output)
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none",
+                               "--work-items", "github")
+            self.assertEqual(code, 0, output)
+            config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual((config["work_items"]["source"], config["checks"]["source"]), ("github", "github"))
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none", "--force",
+                               "--work-items", "jira", "--jira-project", "SHOP")
+            self.assertEqual(code, 0, output)
+            config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual((config["work_items"]["source"], config["checks"]["source"]), ("jira", "github"))
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--plan", "--work-items", "jira")
+            self.assertEqual(code, 1)

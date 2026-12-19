@@ -39,7 +39,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.3.0"
+GENERATOR_VERSION = "0.4.0"
 SCHEMA_VERSION = "1.2.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
@@ -254,6 +254,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "work_items": {
         "source": "none",
         "project_keys": [],
+        "repository": "",
+        "started_labels": ["in progress"],
         "exclude_issue_types": ["Epic"],
         "lookback_days": 365,
     },
@@ -262,6 +264,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "hotfix_pattern": r"(?i)^hotfix\b",
         "attribution_window_days": 7,
         "incident_jql": "",
+        "incident_label": "incident",
     },
     "windows_days": [30, 90],
     "checks": {
@@ -415,6 +418,35 @@ def git_commits(root: Path, *rev: str) -> list[dict[str, Any]]:
     return commits
 
 
+GITHUB_REF = re.compile(r"(?<![\w/#])(?:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+))?#([0-9]+)\b")
+
+
+def github_keys_in(text: str, repository: str) -> set[str]:
+    """GitHub issue and pull request numbers, as `GH-<n>`. A reference to
+    another repository is left out; one with no repository is this one."""
+    return {
+        f"GH-{number}"
+        for owner, number in GITHUB_REF.findall(text)
+        if not owner or not repository or owner.lower() == repository.lower()
+    }
+
+
+def key_reader(config: dict[str, Any], root: Path | None = None) -> Callable[[str], set[str]]:
+    """How work item keys are read from a commit message, for the work tracker
+    the team chose: Jira keys such as PAY-12, or GitHub numbers such as #12."""
+    settings = config["work_items"]
+    if settings.get("source") == "github":
+        repository = settings.get("repository", "")
+        if not repository and root is not None:
+            try:
+                repository = github_repository(root, "")
+            except SourceError:
+                repository = ""
+        return lambda text: github_keys_in(text, repository)
+    projects = settings.get("project_keys") or []
+    return lambda text: keys_in(text, projects)
+
+
 def keys_in(text: str, projects: list[str]) -> set[str]:
     keys = set(KEY_PATTERN.findall(text))
     if projects:
@@ -517,7 +549,7 @@ def obligation_event(release: str, ident: str, state: str, at: datetime, source:
 def link_deployments(
     root: Path,
     deployments: list[dict[str, Any]],
-    projects: list[str],
+    projects: list[str] | Callable[[str], set[str]],
 ) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Join each deployment to the commits it shipped and the work item keys
     in them.
@@ -525,6 +557,7 @@ def link_deployments(
     Returns the deployments with their links and commits, and a map from
     commit to the first deployment that shipped it.
     """
+    read_keys = projects if callable(projects) else (lambda text: keys_in(text, projects))
     deployments = sorted(deployments, key=lambda d: (d["at"], d["ref"]))
     shipped: dict[str, str] = {}
     previous = ""
@@ -546,7 +579,7 @@ def link_deployments(
             if commit["sha"] not in shipped:
                 shipped[commit["sha"]] = deployment["ref"]
                 deployment["commits"].append(commit)
-            keys |= keys_in(commit["subject"] + "\n" + commit["body"], projects)
+            keys |= read_keys(commit["subject"] + "\n" + commit["body"])
         deployment["links"] = sorted(keys)
         previous = deployment["sha"]
     return deployments, shipped
@@ -1002,7 +1035,7 @@ class GitHubChecks:
         return "passed"
 
 
-def github_repository(root: Path, configured: str) -> str:
+def github_repository(root: Path, configured: str, setting: str = "checks.repository") -> str:
     if configured:
         return configured
     if os.environ.get("GITHUB_REPOSITORY"):
@@ -1013,17 +1046,165 @@ def github_repository(root: Path, configured: str) -> str:
         url = ""
     match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url)
     if not match:
-        raise SourceError("not_configured", "checks.repository is not set and origin is not a GitHub remote")
+        raise SourceError("not_configured", f"{setting} is not set and origin is not a GitHub remote")
     return match.group(1)
 
 
-def github_from_env(root: Path, config: dict[str, Any]) -> GitHubChecks:
+def github_http() -> Http:
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if not token:
         raise SourceError("not_configured", "missing environment: GITHUB_TOKEN")
     api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
-    http = http_client(api, f"Bearer {token}", accept="application/vnd.github+json")
-    return GitHubChecks(http, github_repository(root, config["checks"].get("repository", "")), config["checks"]["names"])
+    return http_client(api, f"Bearer {token}", accept="application/vnd.github+json")
+
+
+def github_from_env(root: Path, config: dict[str, Any]) -> GitHubChecks:
+    return GitHubChecks(github_http(), github_repository(root, config["checks"].get("repository", "")),
+                        config["checks"]["names"])
+
+
+# --------------------------------------------------------------------------
+# Work items: GitHub Issues
+
+ISSUE_LOOKUPS_PER_RUN = 500
+BRANCH_FOR_ISSUE = re.compile(r"(?:^|/)(?:issue-|gh-)?([0-9]+)(?:[-_]|$)", re.I)
+
+
+def branch_starts(root: Path) -> dict[str, datetime]:
+    """The first commit on each branch named for an issue, such as
+    `12-fix-export` or `feature/issue-12`, that is not on the default branch.
+    Branches deleted after merging leave nothing here, which is why the
+    adapter also reads labels and linked pull requests."""
+    try:
+        default = git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD").strip()
+    except SourceError:
+        default = "HEAD"
+    try:
+        names = git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes").split()
+    except SourceError:
+        return {}
+    starts: dict[str, datetime] = {}
+    for name in names:
+        match = BRANCH_FOR_ISSUE.search(name.split("/", 1)[1] if name.startswith("origin/") else name)
+        if not match:
+            continue
+        try:
+            first = git(root, "log", "--reverse", "--format=%aI", f"{default}..{name}").split()
+        except SourceError:
+            continue
+        if first:
+            key = f"GH-{match.group(1)}"
+            at = parse_time(first[0])
+            starts[key] = min(at, starts.get(key, at))
+    return starts
+
+
+class GitHubIssuesAdapter:
+    """Reads work item clocks and incidents from GitHub Issues.
+
+    A Project board's Status field keeps no history the API can read, so the
+    clock is read from the issue's own timeline. Started is the earliest of an
+    in-progress label being added, a pull request being linked, and the first
+    commit on a branch named for the issue. Done is the last close as
+    completed, and only while the issue is still closed that way; a close as
+    not planned never counts, and reopening does not restart the clock.
+    Incidents are issues carrying the incident label. Stores numbers and
+    timestamps only, never titles or bodies.
+    """
+
+    def __init__(self, http: Http, config: dict[str, Any], repository: str,
+                 branches: dict[str, datetime] | None = None):
+        self.http = http
+        self.config = config
+        self.repository = repository
+        self.branches = branches or {}
+
+    def pages(self, path: str) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
+        page = 1
+        joiner = "&" if "?" in path else "?"
+        while True:
+            items = self.http("GET", f"{path}{joiner}per_page=100&page={page}", None)
+            if not isinstance(items, list):
+                break
+            found.extend(items)
+            if len(items) < 100:
+                break
+            page += 1
+        return found
+
+    def issues(self, since: str | None) -> list[dict[str, Any]]:
+        settings = self.config["work_items"]
+        moment = (parse_time(since) - timedelta(days=1)) if since else (
+            now_utc() - timedelta(days=int(settings["lookback_days"])))
+        return self.pages(f"/repos/{self.repository}/issues?state=all&sort=updated&direction=asc"
+                          f"&since={fmt_time(moment)}")
+
+    def work_item_events(self, since: str | None) -> list[dict[str, Any]]:
+        labels = {name.lower() for name in self.config["work_items"].get("started_labels") or []}
+        incident_label = (self.config["failures"].get("incident_label") or "").lower()
+        events = []
+        asked = 0
+        for issue in self.issues(since):
+            if "pull_request" in issue:
+                continue
+            key = f"GH-{issue['number']}"
+            names = {str(label.get("name", "")).lower() for label in issue.get("labels", [])}
+            if incident_label and incident_label in names:
+                events += self.incident(issue, key)
+                continue
+            if asked >= ISSUE_LOOKUPS_PER_RUN:
+                break
+            asked += 1
+            starts = [self.branches[key]] if key in self.branches else []
+            pulls: set[str] = set()
+            closes = []
+            for item in self.pages(f"/repos/{self.repository}/issues/{issue['number']}/timeline"):
+                kind = item.get("event")
+                at = item.get("created_at")
+                if kind == "labeled" and str(item.get("label", {}).get("name", "")).lower() in labels and at:
+                    starts.append(parse_time(at))
+                elif kind == "cross-referenced":
+                    source = (item.get("source") or {}).get("issue") or {}
+                    if "pull_request" in source and at:
+                        starts.append(parse_time(at))
+                        same = (source.get("repository") or {}).get("full_name", self.repository)
+                        if str(same).lower() == self.repository.lower():
+                            pulls.add(f"GH-{source['number']}")
+                elif kind == "connected" and at:
+                    starts.append(parse_time(at))
+                elif kind == "closed" and at and item.get("state_reason", "completed") == "completed":
+                    closes.append(parse_time(at))
+            if starts:
+                # The linked pull requests travel with the start, so a squash
+                # merge titled with the pull request's number carries the issue.
+                started = self.event(key, "work_item.started", min(starts))
+                started["links"] = sorted(pulls)
+                events.append(started)
+            if closes and issue.get("state") == "closed" and issue.get("state_reason", "completed") == "completed":
+                events.append(self.event(key, "work_item.done", max(closes)))
+        return events
+
+    def incident(self, issue: dict[str, Any], key: str) -> list[dict[str, Any]]:
+        links = sorted(github_keys_in(issue.get("body") or "", self.repository) - {key})
+        events = [{
+            "id": f"github:{key}:incident", "type": "incident.opened",
+            "at": fmt_time(parse_time(issue["created_at"])), "source": "github", "ref": key, "links": links,
+        }]
+        if issue.get("state") == "closed" and issue.get("closed_at"):
+            events.append({
+                "id": f"github:{key}:resolved", "type": "incident.resolved",
+                "at": fmt_time(parse_time(issue["closed_at"])), "source": "github", "ref": key, "links": [],
+            })
+        return events
+
+    def incident_events(self) -> list[dict[str, Any]]:
+        return []  # read with the work items, from the same list of issues
+
+    @staticmethod
+    def event(key: str, kind: str, at: datetime) -> dict[str, Any]:
+        return {"id": f"github:{key}:{kind.split('.')[1]}", "type": kind, "at": fmt_time(at),
+                "source": "github", "ref": key, "links": []}
 
 
 # --------------------------------------------------------------------------
@@ -1099,7 +1280,8 @@ def compute(
     cycles: list[tuple[datetime, float]] = []
     for event in of_type.get("work_item.started", []):
         began = parse_time(event["at"])
-        carrying = [at for at, d in times if event["ref"] in d.get("links", []) and at >= began]
+        names = {event["ref"], *event.get("links", [])}  # the item, and the pull requests linked to it
+        carrying = [at for at, d in times if names & set(d.get("links", [])) and at >= began]
         if carrying:
             cycles.append((carrying[0], (carrying[0] - began).total_seconds() / 86400))
 
@@ -1218,7 +1400,7 @@ def compute(
             readings.append(reading)
 
     linked_keys = {k for d in deployments for k in d.get("links", [])}
-    started = {e["ref"] for e in of_type.get("work_item.started", [])}
+    started = {k for e in of_type.get("work_item.started", []) for k in (e["ref"], *e.get("links", []))}
     with_items = [d for d in deployments if d.get("links")]
     checked = config["checks"]["source"] != "none" or "deployment.checked" in present
     quality: dict[str, Any] = {
@@ -1300,7 +1482,7 @@ def collect(
 
     # Everything derived from git and the handovers is rebuilt from scratch on each run.
     events = {k: v for k, v in events.items() if v["source"] not in REBUILT}
-    projects = config["work_items"]["project_keys"]
+    projects = key_reader(config, root)
     deploy = config["deployments"]
     source_name = deploy["source"]
     raw: list[dict[str, Any]] = []
@@ -1366,10 +1548,18 @@ def collect(
     for event in derived:
         events.setdefault(event["id"], event)
 
-    if config["work_items"]["source"] == "jira":
-        state = {"id": "work_items", "adapter": "jira-cloud", "status": "ok", "last_sync": fmt_time(as_of)}
+    tracker = config["work_items"]["source"]
+    if tracker in ("jira", "github"):
+        state = {"id": "work_items", "adapter": "jira-cloud" if tracker == "jira" else "github-issues",
+                 "status": "ok", "last_sync": fmt_time(as_of)}
         try:
-            adapter = JiraAdapter(http, config) if http else jira_from_env(config)
+            adapter: Any
+            if tracker == "jira":
+                adapter = JiraAdapter(http, config) if http else jira_from_env(config)
+            else:
+                repository = github_repository(root, config["work_items"].get("repository", ""),
+                                               "work_items.repository")
+                adapter = GitHubIssuesAdapter(http or github_http(), config, repository, branch_starts(root))
             since = previous_sources.get("work_items", {}).get("cursor")
             for event in adapter.work_item_events(since):
                 events[event["id"]] = event
@@ -1757,9 +1947,15 @@ def init(root: Path, args: argparse.Namespace) -> list[str]:
         config["deployments"]["source"] = args.deployments
         if args.tag_pattern:
             config["deployments"]["tag_pattern"] = args.tag_pattern
-        if args.jira_project:
-            config["work_items"]["source"] = "jira"
-            config["work_items"]["project_keys"] = args.jira_project
+        tracker = args.work_items or ("jira" if args.jira_project else "none")
+        if tracker == "jira" and not args.jira_project:
+            raise SystemExit("--work-items jira needs at least one --jira-project.")
+        config["work_items"]["source"] = tracker
+        config["work_items"]["project_keys"] = args.jira_project
+        if args.work_items_repository:
+            config["work_items"]["repository"] = args.work_items_repository
+        if args.started_label:
+            config["work_items"]["started_labels"] = args.started_label
         if args.incident_jql:
             config["failures"]["incident_jql"] = args.incident_jql
         config["checks"]["source"] = args.checks
@@ -1961,7 +2157,13 @@ def main(argv: list[str] | None = None) -> int:
     p_init = commands.add_parser("init", help="write measures/config.json in this checkout and keep .env out of git")
     p_init.add_argument("--deployments", choices=["tags", "recorded", "handovers"], default="tags")
     p_init.add_argument("--tag-pattern", default="")
+    p_init.add_argument("--work-items", choices=["none", "jira", "github"], default="",
+                        help="the work tracker the stories are kept in, whatever hosts the code")
     p_init.add_argument("--jira-project", action="append", default=[], help="a Jira project key; repeat for more")
+    p_init.add_argument("--work-items-repository", default="",
+                        help="owner/name of the GitHub repository holding the issues, if not origin")
+    p_init.add_argument("--started-label", action="append", default=[],
+                        help="a GitHub label meaning work has started; repeat for more (default: 'in progress')")
     p_init.add_argument("--incident-jql", default="")
     p_init.add_argument("--checks", choices=["none", "github"], default="none",
                         help="where to read whether a deployed commit had a failed check")

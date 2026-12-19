@@ -28,8 +28,11 @@ made any difference.
 
 ## How it is measured
 
-**Start:** the first time the item entered an in-progress state, read by status
-category so a custom workflow needs no mapping. Reopening an item does not
+**Start:** the first time the item entered an in-progress state. In Jira that
+is read by status category, so a custom workflow needs no mapping. In GitHub
+Issues, where a Project board's status keeps no readable history, it is the
+earliest of an in-progress label being added, a pull request being linked, and
+the first commit on a branch named for the issue. Reopening an item does not
 restart the clock. **Stop:** the first production deployment at or after the
 start whose linked work items include this one. **Population:** items in the
 configured projects carried by a deployment in the period; epics are excluded
@@ -42,7 +45,8 @@ moved to in progress from the date of the first release that included it, and
 take the middle value.
 
 It needs git, a deployment record (release tags, a recorded deployment step, or
-Ship's release handovers) and a work tracker. Without a tracker it reads "no
+Ship's release handovers) and a work tracker, either Jira or GitHub Issues,
+chosen apart from where the code is hosted. Without a tracker it reads "no
 source", and the other measures are unaffected.
 
 Cycle time is evidence for [S-method-05](../practices/S-method-05.md), one

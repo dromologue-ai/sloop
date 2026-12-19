@@ -181,6 +181,98 @@ class JiraAdapterClock(unittest.TestCase):
         self.assertNotIn("Client name here", json.dumps(events))
 
 
+GITHUB_CONFIG = m.merge(m.DEFAULT_CONFIG, {"work_items": {"source": "github", "repository": "example/shop"}})
+
+
+class GitHubIssuesClock(unittest.TestCase):
+    """Stories kept in GitHub Issues, whatever hosts the code."""
+
+    def fake(self, issues, timelines):
+        calls = []
+
+        def http(method, path, body):
+            calls.append(path)
+            if "/timeline" in path:
+                number = int(path.split("/issues/")[1].split("/")[0])
+                return timelines.get(number, []) if "page=1" in path else []
+            return issues if "page=1" in path else []
+        return http, calls
+
+    def test_started_is_the_earliest_signal_and_done_the_last_completed_close(self):
+        # SPEC: AC-GH-01
+        issue = {"number": 12, "state": "closed", "state_reason": "completed", "labels": [],
+                 "title": "Client name here", "body": "Private notes"}
+        dropped = {"number": 13, "state": "closed", "state_reason": "not_planned", "labels": []}
+        timelines = {
+            12: [
+                {"event": "labeled", "label": {"name": "In progress"}, "created_at": "2026-12-03T09:00:00Z"},
+                {"event": "cross-referenced", "created_at": "2026-12-02T09:00:00Z",
+                 "source": {"issue": {"number": 40, "pull_request": {},
+                                      "repository": {"full_name": "example/shop"}}}},
+                {"event": "closed", "state_reason": "completed", "created_at": "2026-12-05T09:00:00Z"},
+                {"event": "reopened", "created_at": "2026-12-06T09:00:00Z"},
+                {"event": "closed", "state_reason": "completed", "created_at": "2026-12-07T09:00:00Z"},
+            ],
+            13: [
+                {"event": "labeled", "label": {"name": "in progress"}, "created_at": "2026-12-03T09:00:00Z"},
+                {"event": "closed", "state_reason": "not_planned", "created_at": "2026-12-04T09:00:00Z"},
+            ],
+        }
+        http, calls = self.fake([issue, dropped, {"number": 40, "pull_request": {}, "labels": []}], timelines)
+        branches = {"GH-12": m.parse_time("2026-12-01T15:00:00Z")}
+        adapter = m.GitHubIssuesAdapter(http, GITHUB_CONFIG, "example/shop", branches)
+        found = {(e["ref"], e["type"]): e for e in adapter.work_item_events(None)}
+        started = found[("GH-12", "work_item.started")]
+        self.assertEqual((started["at"], started["links"]), ("2026-12-01T15:00:00Z", ["GH-40"]))
+        self.assertEqual(found[("GH-12", "work_item.done")]["at"], "2026-12-07T09:00:00Z")
+        self.assertNotIn(("GH-13", "work_item.done"), found)
+        self.assertFalse(any(ref == "GH-40" for ref, _ in found))  # a pull request is not a work item
+        self.assertNotIn("Client name here", json.dumps(list(found.values())))
+        self.assertNotIn("Private notes", json.dumps(list(found.values())))
+        self.assertTrue(all(c.startswith("/repos/example/shop/issues") for c in calls))
+
+    def test_squash_merge_with_a_pull_request_number_carries_the_issue(self):
+        # SPEC: AC-GH-02
+        self.assertEqual(m.github_keys_in("Add export (#40)\n\nFixes example/shop#12, see other/repo#9",
+                                          "example/shop"), {"GH-40", "GH-12"})
+        start = m.GitHubIssuesAdapter.event("GH-12", "work_item.started", m.parse_time("2026-12-01T00:00:00Z"))
+        start["links"] = ["GH-40"]
+        events = [deploy("v1", "2026-12-04T00:00:00Z", ["GH-40"]), start]
+        with with_minimum("cycle-time", 1):
+            readings, quality = m.compute(as_map(events), GITHUB_CONFIG, OK_SOURCES, AS_OF)
+        self.assertEqual(reading(readings, "cycle-time", "rolling-30d")["value"], 3.0)
+        self.assertEqual(quality["work_items_without_start"], 0)
+
+    def test_incidents_are_issues_with_the_incident_label(self):
+        # SPEC: AC-GH-03
+        incident = {"number": 50, "state": "closed", "state_reason": "completed", "labels": [{"name": "incident"}],
+                    "created_at": "2026-12-04T10:00:00Z", "closed_at": "2026-12-04T16:00:00Z",
+                    "body": "Broken after #12 shipped"}
+        http, calls = self.fake([incident], {})
+        events = m.GitHubIssuesAdapter(http, GITHUB_CONFIG, "example/shop").work_item_events(None)
+        found = {e["type"]: e for e in events}
+        self.assertEqual(found["incident.opened"]["links"], ["GH-12"])
+        self.assertEqual(found["incident.resolved"]["at"], "2026-12-04T16:00:00Z")
+        self.assertFalse(any("/timeline" in c for c in calls))
+
+    def test_the_tracker_is_chosen_apart_from_the_code_host(self):
+        # SPEC: AC-GH-04
+        jira = m.key_reader(JIRA_CONFIG)
+        github = m.key_reader(GITHUB_CONFIG)
+        message = "PAY-7 add the export (#40)"
+        self.assertEqual((jira(message), github(message)), ({"PAY-7"}, {"GH-40"}))
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            run(repo.path, "git", "remote", "add", "origin", "https://github.com/example/shop.git")
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = m.main(["--root", str(repo.path), "init", "--work-items", "jira", "--jira-project", "PAY",
+                               "--checks", "github"])
+            config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(code, 0)
+        self.assertEqual((config["work_items"]["source"], config["checks"]["source"]), ("jira", "github"))
+
+
 class ChangeFailureRate(unittest.TestCase):
     def test_rate_counts_each_failed_deployment_once(self):
         # SPEC: AC-CFR-01

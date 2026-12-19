@@ -9,7 +9,9 @@
 # Secrets (Settings, Secrets and variables, Actions): JIRA_BASE_URL, JIRA_EMAIL,
 # JIRA_API_TOKEN for a read-only service account, only if work items come from Jira;
 # CONFLUENCE_* only if the page is published. The job's own GITHUB_TOKEN reads the
-# check results, with the checks and statuses permissions below. Secrets are not given to workflows run from forks, which is correct:
+# check results, and the issues where stories are kept in GitHub Issues, with the
+# checks, statuses and issues permissions below. Secrets are not given to workflows
+# run from forks, which is correct:
 # never switch this to pull_request_target.
 
 name: measures
@@ -23,6 +25,7 @@ permissions:
   contents: write
   checks: read
   statuses: read
+  issues: read
 
 concurrency:
   group: sloop-measures
