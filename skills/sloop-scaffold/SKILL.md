@@ -13,7 +13,7 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.2.1"
+  version: "2.3.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.1.0"
@@ -73,6 +73,12 @@ A duty the constitution does not hold is added to it with a version and a date.
 The undertakings are a list in the plan with the team lead's name on each, and
 the obligations file's selected set at Scaffold's close is the obligations
 fixed.
+
+**Kept in the repository, and recorded.** The step's artefact is committed in
+the repository the change is made in, never kept only in a chat or a document
+elsewhere. Once every selected check has been seen red, record the step with
+`measures.py record-step --change <id> --step scaffold` (see
+[`../sloop-method/SKILL.md`](../sloop-method/SKILL.md)).
 
 ## Principles
 

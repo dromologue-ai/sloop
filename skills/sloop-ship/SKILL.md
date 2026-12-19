@@ -14,7 +14,7 @@ description: >
   change. The loop as a whole is in the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.4.0"
+  version: "2.5.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.1.0"
@@ -68,6 +68,16 @@ bundle, and the verdict recorded as the delta that opens the next Scope.
 and what it changes about the next change; the obligations file's selected set
 is the policies tested; and the handover records each policy test's result and
 the finding that answers a failure, with its owner and due date.
+
+**Kept in the repository, and recorded.** The handover, the verdict and the
+evidence are committed in the repository the change is made in. Record each
+step with `measures.py record-step --change <id> --step <step>` as it ends:
+`build` when the implementation passes, `review` when the reviewer reports
+(linking each finding, such as `--link F-01`), `fix` for each finding or
+failed check answered (linking what it answers), `release` when the version
+is out (linking it, such as `--link v1.4.0`), and `verdict` when the
+hypothesis is settled. A run whose fixes are not recorded reads as cleaner than
+it was.
 
 ## Principles
 

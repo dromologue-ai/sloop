@@ -11,7 +11,7 @@ description: >
   this one governs all four, and the course for all seven is in PLAN.md here.
 license: CC-BY-4.0
 metadata:
-  version: "2.3.1"
+  version: "2.4.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.1.0"
@@ -59,6 +59,29 @@ and what shape the delta takes when Ship's verdict opens the next Scope.
 handover holds each verdict, the constitution holds the principles every change
 is checked against, and the output of the tests the team runs holds the
 results.
+
+**Everything stays in the repository it belongs to.** Every artefact a run
+produces (the Scope artefact, the obligations, the plan, the specification, the
+handover and its verdict) is a file committed in the repository the change is
+made in, and so are the measures and the record of each step. Nothing a run
+depends on is kept only in a chat, a document service, a dashboard or another
+repository, so the loop works the same in any repository and anyone with a
+clone can read the whole run back. A dashboard or a page is a view drawn from
+those files, never the place they are kept.
+
+**Each step is recorded as it ends.** When a step ends, the agent records it
+against the change with the measures script, which keeps it in the
+repository's own measures store:
+
+```text
+python3 <skills>/sloop-measures/scripts/measures.py record-step --change <id> --step <step> [--link <finding or check>] [--sha <commit>]
+```
+
+The steps are `scope`, `scaffold`, `specify`, `build`, `review`, `fix`,
+`release` and `verdict`. Each fix is a step of its own, linked to the review
+finding or failed check it answers, so a run's fixes can be counted and read in
+order. A repository whose default branch takes no outside files keeps the
+store on a branch of its own (`store.branch`), in the same repository.
 
 ## The loop
 

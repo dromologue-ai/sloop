@@ -115,8 +115,11 @@ python3 skills/sloop-measures-install/scripts/install.py --target path/to/repo
 The first command changes nothing and says what the second will do. Neither
 commits or pushes: review and merge the files it writes as you would any
 change. Once merged, the nightly job keeps one shared measures file,
-`measures/measures.json`, on the default branch, and every person, agent and
-job reads and updates that copy.
+`measures/measures.json`, in the repository it measures, on the default branch
+or on a branch of its own, and every person, agent, job and dashboard reads and
+updates that copy. Every artefact of a run, and each step of it as it ends,
+fixes included, is kept in the repository the change is made in, so the loop
+and its measures work the same in any repository.
 
 No adapter assumes the others' platform. Stories can be read from Jira Cloud
 or GitHub Issues, chosen apart from where the code is hosted, so a GitHub

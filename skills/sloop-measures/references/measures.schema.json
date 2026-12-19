@@ -122,14 +122,14 @@
             "work_item.started", "work_item.done", "deployment.succeeded", "deployment.unplanned",
             "deployment.checked", "change.committed", "failure.attributed", "failure.recovered",
             "incident.opened", "incident.resolved", "obligation.discharged", "obligation.outstanding",
-            "version.released", "customer.released"
+            "version.released", "customer.released", "loop.step"
           ]
         },
         "at": { "$ref": "#/$defs/time" },
         "source": { "type": "string", "enum": ["tags", "handovers", "recorded", "jira", "github", "derived"] },
         "ref": { "type": "string", "pattern": "^[A-Za-z0-9._/:@+-]+$" },
         "sha": { "type": "string", "pattern": "^[0-9a-f]{0,40}$" },
-        "kind": { "type": "string", "enum": ["revert", "hotfix", "rollback", "incident", "passed", "failed", "version", "customer"] },
+        "kind": { "type": "string", "enum": ["revert", "hotfix", "rollback", "incident", "passed", "failed", "version", "customer", "scope", "scaffold", "specify", "build", "review", "fix", "release", "verdict"] },
         "links": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._/:@+-]+$" } }
       }
     }

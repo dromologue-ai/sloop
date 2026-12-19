@@ -26,6 +26,7 @@ in [setup.md](setup.md).
 | `obligation.discharged` | A selected obligation whose check passed at a release, linked to the release | The handover's obligations line, or a recording |
 | `obligation.outstanding` | A selected obligation whose check failed or did not run at a release | The same |
 | `version.released` | A version released, such as a build published as a numbered version | Version tags, a recording from the build pipeline, or a handover line marked `"stage": "version"` |
+| `loop.step` | One step of an S Loop run (`kind` is `scope`, `scaffold`, `specify`, `build`, `review`, `fix`, `release` or `verdict`), against the change it belongs to; a fix links the finding or failed check it answers | Recorded with `record-step` as each step ends |
 | `customer.released` | A release reaching customers, such as general availability or an app store release | Customer release tags, a recording from the release pipeline, or a handover line marked `"stage": "customer"` |
 
 The commits the measures script writes itself, those whose subject starts
@@ -527,4 +528,14 @@ compares a team with its own history and never prints a tier.
   clone pushed, and an event it records lands in that same file on the remote.
 - **AC-STORE-03.** Given no remote, the command says so; with `--local` it
   works on the checkout.
+- **AC-STORE-04.** Given `--branch measures` on a repository without that
+  branch, `init` starts it in the same repository with only `measures/` in it
+  and the default branch unchanged, and `collect` still reads reverts and
+  hotfixes from the default branch.
+- **AC-LOOP-01.** Each step recorded with `record-step` is kept in the
+  repository's measures store whatever order it is recorded in, a fix keeps
+  the finding it answers, and `status` reports the run's steps, its fixes and
+  whether its verdict closed it.
+- **AC-LOOP-02.** A step outside the loop's eight, a change identifier with
+  spaces, or a step event carrying free text is refused.
 

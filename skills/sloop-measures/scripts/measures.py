@@ -10,11 +10,12 @@ measures/measures.json and one event file a month under measures/events/.
 
 Python 3.10 or later, standard library only. Run `measures.py --help`.
 
-There is one set of measures for a repository, and it lives on the remote.
-Every command fetches the remote's default branch, works on its copy in a
-temporary worktree, and pushes any update straight back, so nobody keeps a
-private copy that disagrees with everybody else's. `--local` works on the
-current checkout instead.
+There is one set of measures for a repository, and it lives in that
+repository, on its remote. Every command fetches the remote's default branch,
+or the branch named in `store.branch`, works on its copy in a temporary
+worktree, and pushes any update straight back, so nobody keeps a private copy,
+and no other repository or service keeps one, that disagrees with the
+repository's own. `--local` works on the current checkout instead.
 
 A measurement never blocks: `collect`, `status` and the record commands exit 0
 whatever the readings are. Only `validate` fails, and only on an invalid file.
@@ -39,8 +40,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.4.0"
-SCHEMA_VERSION = "1.2.0"
+GENERATOR_VERSION = "0.5.0"
+SCHEMA_VERSION = "1.3.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
     "https://raw.githubusercontent.com/dromologue-ai/sloop/main/"
@@ -287,6 +288,11 @@ OBLIGATIONS_PATTERN = re.compile(r"<!--\s*sloop-obligations:\s*(\{.*?\})\s*-->",
 REF_PATTERN = re.compile(r"^[A-Za-z0-9._/:@+-]+$")
 STAGES = ("version", "customer")
 STAGE_EVENTS = {"version": "version.released", "customer": "customer.released"}
+
+# The steps of one S Loop run, recorded as the run goes so the whole run, its
+# fixes included, can be read back from the repository it changed.
+LOOP_STEPS = ("scope", "scaffold", "specify", "build", "review", "fix", "release", "verdict")
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 
 class SourceError(Exception):
@@ -713,15 +719,19 @@ def failures_from_git(
     deployments: list[dict[str, Any]],
     shipped: dict[str, str],
     config: dict[str, Any],
+    history: str = "HEAD",
 ) -> list[dict[str, Any]]:
-    """Revert and hotfix failures, each with the recovery that shipped its fix."""
+    """Revert and hotfix failures, each with the recovery that shipped its fix.
+
+    `history` is the branch whose commits are read: the default branch, even
+    when the measures are stored on a branch of their own."""
     sources = config["failures"]["sources"]
     window = timedelta(days=config["failures"]["attribution_window_days"])
     by_ref = {d["ref"]: d for d in deployments}
     hotfix = re.compile(config["failures"]["hotfix_pattern"])
     events = []
     try:
-        commits = git_commits(root, "HEAD")
+        commits = git_commits(root, history)
     except SourceError:
         return events
 
@@ -1464,13 +1474,16 @@ def collect(
     http: Http | None = None,
     store: Path | None = None,
     checks_http: Http | None = None,
+    history: str = "HEAD",
 ) -> dict[str, Any]:
     """Read every source, rebuild the events and return the measures document.
 
     `root` is the repository whose history is read; `store` is the checkout
     holding the shared measures files, normally a temporary worktree of the
     remote's default branch. `http` replaces the Jira client and
-    `checks_http` the GitHub client in tests.
+    `checks_http` the GitHub client in tests. `history` names the branch the
+    changes are made on, which differs from the store's when the measures
+    are kept on a branch of their own.
     """
     store = store or root
     config = load_config(store)
@@ -1540,7 +1553,7 @@ def collect(
 
     derived = (
         stage_derived
-        + failures_from_git(root, linked, shipped, config)
+        + failures_from_git(root, linked, shipped, config, history)
         + change_events(linked)
         + unplanned_events(linked, config)
         + obligations_from_handovers(root, deploy["handover_glob"], {d["ref"]: d["at"] for d in linked})
@@ -1774,6 +1787,17 @@ def status_report(root: Path) -> tuple[list[str], dict[str, Any]]:
         )
     if quality.get("failures_unrecovered"):
         lines.append(f"{quality['failures_unrecovered']} failed deployments have no recovery recorded.")
+    runs = loop_runs(load_events(root))
+    summary["runs"] = {}
+    for change, steps in runs.items():
+        kinds = [s["kind"] for s in steps]
+        fixes = kinds.count("fix")
+        done = "verdict" in kinds
+        lines.append(
+            f"S Loop run {change}: {len(steps)} steps, {fixes} fixes, "
+            f"{'closed by its verdict' if done else 'last step ' + kinds[-1]} ({steps[0]['at']} to {steps[-1]['at']})."
+        )
+        summary["runs"][change] = {"steps": kinds, "fixes": fixes, "closed": done}
     return lines, summary
 
 
@@ -1800,6 +1824,34 @@ def shown_value(definition: dict[str, Any], reading: dict[str, Any]) -> str:
 
 # --------------------------------------------------------------------------
 # Recording events from a pipeline or by hand
+
+
+def step_event(change: str, step: str, at: datetime, sha: str = "", links: list[str] | None = None) -> dict[str, Any]:
+    """One step of an S Loop run. A run is read back as every step recorded
+    against its change, in time order; a fix is a step of its own, linked to
+    the finding or failed check it answers."""
+    event = {
+        "id": f"step:{change}:{step}:{fmt_time(at)}",
+        "type": "loop.step",
+        "at": fmt_time(at),
+        "source": "recorded",
+        "ref": change,
+        "kind": step,
+        "links": sorted(set(links or [])),
+    }
+    if sha:
+        event["sha"] = sha
+    return event
+
+
+def loop_runs(events: dict[str, dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Every recorded run, by change, its steps in time order."""
+    runs: dict[str, list[dict[str, Any]]] = {}
+    for event in events.values():
+        if event["type"] == "loop.step":
+            runs.setdefault(event["ref"], []).append(event)
+    return {change: sorted(steps, key=lambda e: (e["at"], LOOP_STEPS.index(e["kind"])))
+            for change, steps in sorted(runs.items())}
 
 
 def record(root: Path, *recorded: dict[str, Any]) -> None:
@@ -1937,7 +1989,7 @@ def publish_confluence(root: Path, dry_run: bool, http: Http | None = None) -> s
 # Initialising
 
 
-def init(root: Path, args: argparse.Namespace) -> list[str]:
+def init(root: Path, args: argparse.Namespace, ignore: bool = True) -> list[str]:
     done = []
     path = root / MEASURES_DIR / CONFIG_FILE
     if path.exists() and not args.force:
@@ -1972,6 +2024,8 @@ def init(root: Path, args: argparse.Namespace) -> list[str]:
                 settings["handover_glob"] = args.handover_glob or config["deployments"]["handover_glob"]
             if source == "tags" and not settings["tag_pattern"]:
                 raise SystemExit(f"--{stage}-source tags needs --{stage}-tag-pattern.")
+        if getattr(args, "branch", ""):
+            config["store"]["branch"] = args.branch
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         done.append(f"Wrote {path.relative_to(root)}.")
@@ -1980,10 +2034,12 @@ def init(root: Path, args: argparse.Namespace) -> list[str]:
     keep = events / ".gitkeep"
     if not keep.exists() and not any(events.glob("*.jsonl")):
         keep.write_text("", encoding="utf-8")
-    ignore = root / ".gitignore"
-    lines = ignore.read_text(encoding="utf-8").splitlines() if ignore.exists() else []
+    if not ignore:
+        return done
+    ignore_file = root / ".gitignore"
+    lines = ignore_file.read_text(encoding="utf-8").splitlines() if ignore_file.exists() else []
     if ".env" not in lines:
-        with ignore.open("a", encoding="utf-8") as handle:
+        with ignore_file.open("a", encoding="utf-8") as handle:
             if lines and lines[-1] != "":
                 handle.write("\n")
             handle.write(".env\n")
@@ -1994,12 +2050,16 @@ def init(root: Path, args: argparse.Namespace) -> list[str]:
 # --------------------------------------------------------------------------
 # The shared store: one measures file on the remote, never a copy per person
 #
-# Every command that reads or writes the measures works on the remote's copy.
-# It fetches the default branch, checks it out into a temporary worktree (the
-# person's own working tree is never touched), reads or updates the files
-# there, and pushes the update back. A rejected push is fetched, recomputed
-# and retried. `--local` works on the working tree instead, for a repository
-# with no remote or for running offline.
+# Every command that reads or writes the measures works on the remote's copy,
+# in the repository being measured and nowhere else. It fetches the default
+# branch, or the branch `store.branch` names, checks it out into a temporary
+# worktree (the person's own working tree is never touched), reads or updates
+# the files there, and pushes the update back. A store branch that does not
+# exist yet is started empty, with the measures alone in it, so a repository
+# whose default branch takes no outside files can still keep its own
+# measures. A rejected push is fetched, recomputed and retried. `--local`
+# works on the working tree instead, for a repository with no remote or for
+# running offline.
 
 PUSH_ATTEMPTS = 3
 BOT_NAME = "sloop-measures"
@@ -2015,6 +2075,8 @@ class Store:
         self.remote = remote
         self.branch = branch
         self.path = root
+        self.default = ""
+        self.exists = True
         self._worktree: Path | None = None
 
     def resolve_branch(self) -> str:
@@ -2023,6 +2085,9 @@ class Store:
         configured = load_config(self.root).get("store", {}).get("branch")
         if configured:
             return configured
+        return self.default_branch()
+
+    def default_branch(self) -> str:
         try:
             head = git(self.root, "symbolic-ref", "--short", f"refs/remotes/{self.remote}/HEAD").strip()
             return head.split("/", 1)[1]
@@ -2048,21 +2113,45 @@ class Store:
                 f"no remote named {self.remote!r}: the measures live on the remote. "
                 "Add one, or run with --local to work on this checkout alone.",
             ) from None
+        self.default = self.default_branch()
         self.branch = self.resolve_branch()
         self.fetch()
         import tempfile
 
         self._worktree = Path(tempfile.mkdtemp(prefix="sloop-measures-"))
-        git(self.root, "worktree", "add", "--detach", "--force", str(self._worktree), self.tracking())
+        start = self.tracking() if self.exists else self.empty_commit()
+        git(self.root, "worktree", "add", "--detach", "--force", str(self._worktree), start)
         self.path = self._worktree
         return self
 
-    def tracking(self) -> str:
-        return f"refs/remotes/{self.remote}/{self.branch}"
+    def tracking(self, branch: str = "") -> str:
+        return f"refs/remotes/{self.remote}/{branch or self.branch}"
+
+    def history(self) -> str:
+        """The branch the changes are made on: the default branch, whichever
+        branch holds the measures."""
+        if self.local:
+            return "HEAD"
+        return self.tracking(self.default)
+
+    def empty_commit(self) -> str:
+        """A first commit with nothing in it, for a store branch not yet made."""
+        identity = ["-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}"]
+        return git(self.root, *identity, "commit-tree", EMPTY_TREE, "-m",
+                   "measures: start the measures store").strip()
 
     def fetch(self) -> None:
-        git(self.root, "fetch", "--quiet", self.remote,
-            f"+refs/heads/{self.branch}:{self.tracking()}")
+        if self.default and self.default != self.branch:
+            git(self.root, "fetch", "--quiet", self.remote,
+                f"+refs/heads/{self.default}:{self.tracking(self.default)}")
+        try:
+            git(self.root, "fetch", "--quiet", self.remote,
+                f"+refs/heads/{self.branch}:{self.tracking()}")
+            self.exists = True
+        except SourceError:
+            if self.branch == self.default:
+                raise
+            self.exists = False  # started on the first save
         try:
             git(self.root, "fetch", "--quiet", "--tags", self.remote)
         except SourceError:
@@ -2071,7 +2160,8 @@ class Store:
     def refresh(self) -> None:
         """Move the worktree to the remote's latest copy, before a retry."""
         self.fetch()
-        git(self.path, "reset", "--quiet", "--hard", self.tracking())
+        if self.exists:
+            git(self.path, "reset", "--quiet", "--hard", self.tracking())
 
     def save(self, message: str) -> str:
         """Commit the measures files and push them to the remote's branch."""
@@ -2218,6 +2308,15 @@ def main(argv: list[str] | None = None) -> int:
     p_obl.add_argument("--outstanding", default="", help="comma-separated identifiers whose check failed or did not run")
     p_obl.add_argument("--at", default="", help="ISO 8601 time; default now")
 
+    p_step = commands.add_parser("record-step",
+                                 help="record one step of an S Loop run, a fix included, against its change")
+    p_step.add_argument("--change", required=True, help="the change's identifier, such as its record's number")
+    p_step.add_argument("--step", required=True, choices=list(LOOP_STEPS))
+    p_step.add_argument("--sha", default="", help="the commit the step produced, if any")
+    p_step.add_argument("--link", action="append", default=[],
+                        help="a related identifier: a finding, a failed check run, a pull request or a version; repeat for more")
+    p_step.add_argument("--at", default="", help="ISO 8601 time; default now")
+
     p_rdf = commands.add_parser("rdf", help="print the shared measures as Turtle, in the measures ontology's terms")
     p_rdf.add_argument("--base", default="", help="IRI under which the readings are named")
 
@@ -2228,6 +2327,10 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(args.root).resolve()
 
     if args.command == "init":
+        if args.branch and not args.local:
+            # The measures are kept on a branch of their own, so their configuration is kept there too.
+            return with_store(args, root, lambda store: "\n".join(init(store.path, args, ignore=False)),
+                              writes=True, message="measures: configure the measures")
         print("\n".join(init(root, args)))
         print("Commit measures/config.json through your usual review; the readings are kept on the remote.")
         return 0
@@ -2235,7 +2338,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "collect":
         def run(store: Store) -> str:
             # The worktree is the remote branch, sharing this repository's history and tags.
-            result = collect(store.path)
+            result = collect(store.path, history=store.history())
             document = result["document"]
             if args.dry_run:
                 return json.dumps(
@@ -2311,6 +2414,18 @@ def main(argv: list[str] | None = None) -> int:
         return with_store(args, root, lambda store: (record(store.path, *recorded),
                           f"Recorded {len(recorded)} obligations at {args.release}.")[1],
                           writes=True, message=f"measures: record obligations at {args.release}")
+
+    if args.command == "record-step":
+        for value in (args.change, *args.link):
+            if not REF_PATTERN.match(value):
+                parser.error(f"{value!r} is not a usable identifier")
+        if args.sha and not re.fullmatch(r"[0-9a-f]{7,40}", args.sha):
+            parser.error(f"{args.sha!r} is not a commit")
+        at = parse_time(args.at) if args.at else now_utc()
+        event = step_event(args.change, args.step, at, args.sha, args.link)
+        return with_store(args, root, lambda store: (record(store.path, event),
+                          f"Recorded {args.step} of change {args.change}.")[1],
+                          writes=True, message=f"measures: record {args.step} of change {args.change}")
 
     if args.command == "rdf":
         def run(store: Store) -> str:
