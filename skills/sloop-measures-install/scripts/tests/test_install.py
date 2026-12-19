@@ -143,3 +143,30 @@ class Install(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StopPoints(unittest.TestCase):
+    def test_each_stop_point_is_set_up_from_its_own_signal(self):
+        # SPEC: AC-INST-07
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            for day in range(1, 4):
+                repo.commit(f"SHOP-{day} change", f"2026-12-{day:02d}T08:00:00Z")
+                repo.tag(f"v1.{day}.0", f"2026-12-{day:02d}T10:00:00Z")
+                repo.tag(f"deploy-{day}", f"2026-12-{day:02d}T12:00:00Z")
+            repo.tag("ga-1", "2026-12-04T12:00:00Z")
+            found = i.detect(repo.path)
+            self.assertEqual(set(found["tag_families"]), {"v*", "deploy-*", "ga-*"})
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none",
+                               "--tag-pattern", "deploy-*", "--version-source", "tags",
+                               "--version-tag-pattern", "v*", "--customer-source", "recorded")
+            self.assertEqual(code, 0, output)
+            config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual(config["deployments"]["tag_pattern"], "deploy-*")
+            self.assertEqual(config["stages"]["version"], {"source": "tags", "tag_pattern": "v*", "handover_glob": ""})
+            self.assertEqual(config["stages"]["customer"]["source"], "recorded")
+            self.assertIn("When a release reaches customers: recorded by the pipeline", output)
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--plan",
+                               "--version-source", "tags")
+            self.assertEqual(code, 1)
+            self.assertIn("--version-tag-pattern", output)

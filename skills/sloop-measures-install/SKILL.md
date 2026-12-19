@@ -11,10 +11,10 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.0.0"
+  ontology-version: "1.1.0"
   skill-o: "1.2"
 ---
 
@@ -40,14 +40,28 @@ team's usual review.
    and the narrowest pattern that covers them, any S Loop handovers, deployment
    workflows, whether the remote is on GitHub, and the work item keys that
    commits mention most.
-2. **Ask only what the plan could not settle.** Usually that is one question:
-   whether the work item keys the plan names (for example `SHOP`) are Jira
-   projects the team wants read for cycle time. Ask about deployments only when
-   the plan names deployment workflows and the team does not release by tag.
-   Do not ask about anything the plan already shows.
+2. **Ask only what the plan could not settle.** Ask about the three stop points
+   a change passes, because teams mean different ones by "shipped" and the
+   repository cannot say which is which:
+   - when a **version** is released (for example a `v*` tag, or the build
+     pipeline publishing a numbered build);
+   - when the change is **in production with its full CI passed** (the
+     deployment record);
+   - when it is **released to customers** (for example a `ga-*` tag, a store
+     release, or a flag turned on for everyone by the release pipeline).
+
+   For each, the answer is a tag pattern, "the pipeline will record it", "the
+   handovers", or "we don't mark that"; offer the tag families the plan found.
+   Then ask whether the work item keys the plan names (for example `SHOP`) are
+   Jira projects the team wants read for cycle time. Do not ask about anything
+   the plan already shows.
 3. **Install.** Run the same command without `--plan`, adding any answers as
-   flags: `--jira-project SHOP`, `--deployments recorded`, `--tag-pattern`,
-   `--handover-glob`, `--checks none` or `--ci none`. Pass `--skills-dir` only
+   flags: `--version-source tags --version-tag-pattern 'v*'`,
+   `--customer-source recorded`, `--tag-pattern 'deploy-*'` for production,
+   `--jira-project SHOP`, `--deployments recorded`, `--handover-glob`,
+   `--checks none` or `--ci none`. Where a stop point is recorded, show the
+   team the `measures.py record-release` step to add to that pipeline, from
+   the measures skill's `references/workflow-example.yml`. Pass `--skills-dir` only
    when the team's agent reads skills from somewhere other than
    `.claude/skills` (Claude Code) or `.agents/skills` (most other agents).
 4. **Report.** Give the person the first readings the script printed, say
@@ -110,6 +124,11 @@ beside it.
 
 **AC-INST-06.** Run outside a git repository, the installer refuses, says why,
 and exits with status 1.
+
+**AC-INST-07.** The installer reports the tag families the repository keeps,
+writes each stop point's signal (version, production and customer) into the
+configuration as given, and refuses a tag source for a stop point with no tag
+pattern.
 
 ## References
 

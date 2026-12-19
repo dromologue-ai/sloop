@@ -25,9 +25,30 @@ in [setup.md](setup.md).
 | `incident.resolved` | The incident resolved | The incident record |
 | `obligation.discharged` | A selected obligation whose check passed at a release, linked to the release | The handover's obligations line, or a recording |
 | `obligation.outstanding` | A selected obligation whose check failed or did not run at a release | The same |
+| `version.released` | A version released, such as a build published as a numbered version | Version tags, a recording from the build pipeline, or a handover line marked `"stage": "version"` |
+| `customer.released` | A release reaching customers, such as general availability or an app store release | Customer release tags, a recording from the release pipeline, or a handover line marked `"stage": "customer"` |
 
 The commits the measures script writes itself, those whose subject starts
 `measures:`, are data rather than change, and no event is made from them.
+
+## Three stop points
+
+A change passes three points on its way out, and teams mean different ones when
+they say it has shipped. The measures keep them apart, each with its own
+signal:
+
+| Stop point | What it means | Measure | Signalled by |
+|---|---|---|---|
+| Version | A numbered version containing the change has been released | time to version | `stages.version` |
+| Production | The change is running in production and its full CI has passed | change lead time | `deployments` |
+| Customer | The change has been released to customers | time to customer | `stages.customer` |
+
+A team sets up each stop point with release tags of its own pattern, a
+recording from its build or release pipeline, or the release handovers, or
+leaves it off. A stop point nobody has set up reads "no source" and affects
+nothing else. All three start from the same `change.committed` times, so the
+gaps between them show where a change waits: before it is versioned, between a
+version and production, or between production and customers.
 
 Every event holds an identifier, a time in UTC, its source, a reference such as
 an issue key or a tag, and its links. It holds no summary, title, name or
@@ -123,13 +144,19 @@ second count by the first and multiply by 100.
 
 ## Change lead time
 
-**Version 1.0.0, 2026-12-19.** The elapsed time from a change being committed
-to the first production deployment that ships it.
+**Version 1.1.0, 2026-12-19.** The elapsed time from a change being committed
+to the first production deployment that ships it with no failed check: the
+change is in production and its full CI has passed.
 
 - **Start:** each `change.committed`, timed when the commit was written, its
   author date, which survives a rebase.
-- **Stop:** the `deployment.succeeded` that first shipped the commit: the first
-  deployment whose range, from the deployment before it, contains it.
+- **Stop:** the `deployment.succeeded` that first shipped the commit, the first
+  deployment whose range, from the deployment before it, contains it, unless
+  that deployment's check result is failed. Then the clock runs on to the next
+  deployment whose result is not failed. A deployment with no known result
+  counts, and the quality block reports how many deployments had none.
+  `deployments.require_passed_checks: false` stops the clock at the first
+  deployment whatever its checks.
 - **Population:** commits shipped by a deployment in the period. A commit
   belongs to the period of the deployment that shipped it.
 - **Exclusions:** merge commits, which record a join rather than a change; the
@@ -157,6 +184,82 @@ percentile of all the durations, as for cycle time.
 - **AC-LT-02.** Given a history whose first tag ships everything before it, a
   `measures:` commit and a merge commit, none of those is counted, and the
   commits written after the first tag and shipped by the second are.
+- **AC-LT-03.** Given commits shipped by a deployment whose check failed and a
+  deployment six hours later whose checks passed, the lead time stops at the
+  second; with `require_passed_checks` off, it stops at the first.
+
+**History.** 1.1.0, 2026-12-19: the stop requires no failed check, so the
+measure reads time to production with full CI passed. 1.0.0, 2026-12-19: first
+version.
+
+## Time to version
+
+**Version 1.0.0, 2026-12-19.** The elapsed time from a change being committed
+to the first released version that contains it.
+
+- **Start:** each `change.committed`, as change lead time.
+- **Stop:** the `version.released` whose range, from the version before it,
+  contains the commit.
+- **Population, exclusions, aggregates and periods:** as change lead time, with
+  versions in place of deployments. **Minimum evidence:** 5 commits.
+  **Maximum age:** 7 days.
+- **Signal:** `stages.version` in the configuration: `tags` with a
+  `tag_pattern`, `recorded` from the build pipeline with
+  `measures.py record-release --stage version --ref <version> --sha <commit>`,
+  or `handovers`. Off (`none`) until set up.
+- **Evidence for:** S-ship-06, a complete versioned bundle; S-method-05, one
+  change in flight.
+- **Read against:** releases shipped past a failed check. Versions cut faster
+  are worth nothing if they go out past a red check.
+
+**By hand.** For each version released in the period, list the commits since
+the version before it, leaving out merges, and subtract each one's time from
+the version's. Take the median and 85th percentile.
+
+**Acceptance criteria.**
+
+- **AC-TV-01.** Given version, production and customer tags of different
+  patterns, each stop point is read from its own tags: six daily versions two
+  hours after each commit read a median of 2.0 hours, and a customer release
+  on 8 December of six changes committed on 1 to 6 December reads a median of
+  108.0 hours.
+- **AC-TV-02.** Given no version or customer source, both measures read
+  `no_source` with no value, and change lead time is unaffected.
+
+## Time to customer
+
+**Version 1.0.0, 2026-12-19.** The elapsed time from a change being committed
+to the first release to customers that contains it.
+
+- **Start:** each `change.committed`, as change lead time.
+- **Stop:** the `customer.released` whose range, from the customer release
+  before it, contains the commit. A recorded customer release may name the
+  version it released with `--of`, and is then timed against that version's
+  commit.
+- **Population, exclusions, aggregates and periods:** as change lead time, with
+  customer releases in place of deployments. **Minimum evidence:** 5 commits.
+  **Maximum age:** 7 days.
+- **Signal:** `stages.customer`: `tags`, `recorded` from the release pipeline
+  with `measures.py record-release --stage customer --ref <release> --of
+  <version>`, or `handovers` lines marked `"stage": "customer"`. Off until set
+  up.
+- **Evidence for:** S-ship-04, a release instrumented so the hypothesis can be
+  settled; S-method-06, a verdict read from real signal, which needs customers
+  to have the change.
+- **Read against:** change failure rate. Reaching customers sooner is no gain if
+  more of what reaches them fails.
+
+**By hand.** As time to version, with the releases to customers.
+
+**Acceptance criteria.**
+
+- **AC-TC-01.** Given versions recorded by the build pipeline and a customer
+  release recorded with the version it released, time to version reads from
+  the recordings, and the customer release carries that version's commit and
+  names it in its links.
+- **AC-TC-02.** Given a handover with a production line and a line marked
+  `"stage": "customer"`, the first is a production deployment only and the
+  second a customer release only.
 
 ## Deployment frequency
 
@@ -352,7 +455,7 @@ improved at another's cost:
 
 | Dimension | Measures |
 |---|---|
-| Throughput | cycle time, change lead time, deployment frequency, failed deployment recovery time |
+| Throughput | cycle time, time to version, change lead time, time to customer, deployment frequency, failed deployment recovery time |
 | Instability | change failure rate, rework rate |
 | Assurance | releases shipped past a failed check, obligations discharged |
 
@@ -362,6 +465,8 @@ improved at another's cost:
 | Cycle time | change failure rate |
 | Failed deployment recovery time | change failure rate |
 | Change lead time | rework rate |
+| Time to version | releases shipped past a failed check |
+| Time to customer | change failure rate |
 | Releases shipped past a failed check | deployment frequency |
 | Obligations discharged | change lead time |
 

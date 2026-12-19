@@ -30,7 +30,7 @@ condition and a kill condition, each observable without convening anybody, and
 that the kill condition says what is abandoned. It is read off the Scope
 artefact, or the change record in Lean.
 
-Across changes none of the eight delivery measures lists this move as evidence.
+Across changes none of the ten delivery measures lists this move as evidence.
 The delivery measures read how fast and how safely change flows; whether the
 changes were worth making is read release by release, in the verdict that Ship
 records against this hypothesis.

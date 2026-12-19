@@ -27,7 +27,7 @@ identifier, observable behaviour and at least one criterion with its own
 identifier, and that no requirement names a framework, library or store. It is
 read off `SPEC.md` or the files under `specs/`.
 
-Across changes none of the eight measures lists this move as evidence. Its
+Across changes none of the ten measures lists this move as evidence. Its
 effect reaches release through the coverage check, which fails on a criterion
 with no test.
 

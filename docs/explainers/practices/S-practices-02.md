@@ -26,7 +26,7 @@ cause before the fix are marked on, and that any exception taken is one the
 practice itself allows, with who agreed it. It is read off the practice
 selection.
 
-Across changes none of the eight measures lists this move, but each of the
+Across changes none of the ten measures lists this move, but each of the
 three practices it protects has a measure. [Change failure
 rate](../measures/change-failure-rate.md) is evidence for test first, [rework
 rate](../measures/rework-rate.md) and [failed deployment recovery

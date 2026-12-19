@@ -30,7 +30,7 @@ On each change the gate checks that the change names Style A or Style B and
 that every requirement or contract it writes carries that style's identifier
 form. It is read off `SPEC.md` or the files under `specs/`.
 
-Across changes none of the eight measures lists this move as evidence. A style
+Across changes none of the ten measures lists this move as evidence. A style
 that slips produces markers pointing at nothing, which the coverage check
 catches at release; it would appear in [releases shipped past a failed
 check](../measures/releases-past-failed-check.md) only if a team released over

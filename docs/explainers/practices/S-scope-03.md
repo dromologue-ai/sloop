@@ -26,7 +26,7 @@ On each change the gate checks that each constraint in the Scope artefact
 states the constitution principle that holds it, or the amendment written for
 it. It is read off the Scope artefact against the constitution.
 
-Across changes none of the eight measures lists this move as evidence. Its
+Across changes none of the ten measures lists this move as evidence. Its
 downstream effect is read by [obligations
 discharged](../measures/obligations-discharged.md): obligations are selected
 from the constitution's principles at Scaffold, so a constitution kept current

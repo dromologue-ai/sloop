@@ -34,8 +34,8 @@
     rdfs:label "The S Loop" ;
     skos:definition "The records a run of the S Loop keeps, the loop's own steps, skills, moves and working practices, and the measures that read the loop across many changes. Measures describe a team's system and never its people." ;
     owl:imports <https://dromologue.ai/ns/archetypes> ;
-    owl:versionInfo "1.0.0" ;
-    owl:versionIRI <https://dromologue.ai/ns/sloop/1.0.0> ;
+    owl:versionInfo "1.1.0" ;
+    owl:versionIRI <https://dromologue.ai/ns/sloop/1.1.0> ;
     dcterms:license <https://creativecommons.org/licenses/by/4.0/> ;
     dcterms:creator "dromologue.ai" ;
     sh:entailment <http://www.w3.org/ns/entailment/RDFS> .
@@ -533,6 +533,8 @@ sloop:IncidentOpened a sloop:EventType ; arc:typeName "event type" ; rdfs:label 
 sloop:IncidentResolved a sloop:EventType ; arc:typeName "event type" ; rdfs:label "Incident resolved" ; sloop:eventName "incident.resolved" .
 sloop:ObligationDischarged a sloop:EventType ; arc:typeName "event type" ; rdfs:label "Obligation discharged at a release" ; sloop:eventName "obligation.discharged" .
 sloop:ObligationOutstanding a sloop:EventType ; arc:typeName "event type" ; rdfs:label "Obligation outstanding at a release" ; sloop:eventName "obligation.outstanding" .
+sloop:VersionReleased a sloop:EventType ; arc:typeName "event type" ; rdfs:label "Version released" ; sloop:eventName "version.released" .
+sloop:CustomerReleased a sloop:EventType ; arc:typeName "event type" ; rdfs:label "Released to customers" ; sloop:eventName "customer.released" .
 
 # ===========================================================================
 # The measures. Each matches its definition in the measures skill's
@@ -549,12 +551,31 @@ sloop:CycleTime a sloop:Measure ; arc:typeName "measure" ;
 
 sloop:ChangeLeadTime a sloop:Measure ; arc:typeName "measure" ;
     rdfs:label "Change lead time" ;
-    sloop:measureId "change-lead-time" ; sloop:definitionVersion "1.0.0" ;
+    sloop:measureId "change-lead-time" ; sloop:definitionVersion "1.1.0" ;
     sloop:measureKind sloop:Time ; sloop:dimension sloop:Throughput ; sloop:unit "hours" ;
     sloop:minimumEvidence 5 ; sloop:maximumAgeSeconds 604800 ;
     sloop:startsAt sloop:ChangeCommitted ; sloop:stopsAt sloop:DeploymentSucceeded ;
+    sloop:computedFrom sloop:DeploymentChecked ;
     sloop:evidenceFor sloop:S-method-05 , sloop:S-specify-05 ;
     sloop:balancedBy sloop:ReworkRate .
+
+sloop:TimeToVersion a sloop:Measure ; arc:typeName "measure" ;
+    rdfs:label "Time to version" ;
+    sloop:measureId "time-to-version" ; sloop:definitionVersion "1.0.0" ;
+    sloop:measureKind sloop:Time ; sloop:dimension sloop:Throughput ; sloop:unit "hours" ;
+    sloop:minimumEvidence 5 ; sloop:maximumAgeSeconds 604800 ;
+    sloop:startsAt sloop:ChangeCommitted ; sloop:stopsAt sloop:VersionReleased ;
+    sloop:evidenceFor sloop:S-ship-06 , sloop:S-method-05 ;
+    sloop:balancedBy sloop:ReleasesPastFailedCheck .
+
+sloop:TimeToCustomer a sloop:Measure ; arc:typeName "measure" ;
+    rdfs:label "Time to customer" ;
+    sloop:measureId "time-to-customer" ; sloop:definitionVersion "1.0.0" ;
+    sloop:measureKind sloop:Time ; sloop:dimension sloop:Throughput ; sloop:unit "hours" ;
+    sloop:minimumEvidence 5 ; sloop:maximumAgeSeconds 604800 ;
+    sloop:startsAt sloop:ChangeCommitted ; sloop:stopsAt sloop:CustomerReleased ;
+    sloop:evidenceFor sloop:S-ship-04 , sloop:S-method-06 ;
+    sloop:balancedBy sloop:ChangeFailureRate .
 
 sloop:DeploymentFrequency a sloop:Measure ; arc:typeName "measure" ;
     rdfs:label "Deployment frequency" ;

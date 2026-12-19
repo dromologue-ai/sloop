@@ -74,3 +74,17 @@ jobs:
 # Add --unplanned when the deployment was made to fix or undo something in
 # production, and --checks passed or --checks failed where the pipeline knows
 # whether every required check had passed.
+#
+# Where versions or customer releases are recorded rather than tagged, add a
+# step to the job that publishes a version, and to the job that releases to
+# customers:
+#
+#   - name: Record the version
+#     run: >
+#       python3 "$MEASURES_SCRIPT" record-release --stage version
+#       --ref "${{ github.ref_name }}" --sha "${{ github.sha }}"
+#
+#   - name: Record the customer release
+#     run: >
+#       python3 "$MEASURES_SCRIPT" record-release --stage customer
+#       --ref "ga-${{ github.run_id }}" --of "${{ inputs.version }}"

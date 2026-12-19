@@ -39,8 +39,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.2.0"
-SCHEMA_VERSION = "1.1.0"
+GENERATOR_VERSION = "0.3.0"
+SCHEMA_VERSION = "1.2.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
     "https://raw.githubusercontent.com/dromologue-ai/sloop/main/"
@@ -95,11 +95,12 @@ DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "id": "change-lead-time",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "label": "Change lead time",
         "description": (
             "Hours from a change being committed to the first production "
-            "deployment that ships it."
+            "deployment that ships it with no failed check: the change is in "
+            "production and its full CI has passed."
         ),
         "measure_kind": "time",
         "unit": "hours",
@@ -110,6 +111,42 @@ DEFINITIONS: list[dict[str, Any]] = [
         "requires": ["deployments"],
         "quality": {"min_evidence": 5, "max_age_seconds": 604800},
         "proves": ["S-method-05", "S-specify-05"],
+    },
+    {
+        "id": "time-to-version",
+        "version": "1.0.0",
+        "label": "Time to version",
+        "description": (
+            "Hours from a change being committed to the first released version "
+            "that contains it."
+        ),
+        "measure_kind": "time",
+        "unit": "hours",
+        "frequency": "monthly",
+        "start": "change.committed",
+        "stop": "version.released",
+        "aggregates": ["median", "p85"],
+        "requires": ["version_releases"],
+        "quality": {"min_evidence": 5, "max_age_seconds": 604800},
+        "proves": ["S-ship-06", "S-method-05"],
+    },
+    {
+        "id": "time-to-customer",
+        "version": "1.0.0",
+        "label": "Time to customer",
+        "description": (
+            "Hours from a change being committed to the first release to "
+            "customers that contains it."
+        ),
+        "measure_kind": "time",
+        "unit": "hours",
+        "frequency": "monthly",
+        "start": "change.committed",
+        "stop": "customer.released",
+        "aggregates": ["median", "p85"],
+        "requires": ["customer_releases"],
+        "quality": {"min_evidence": 5, "max_age_seconds": 604800},
+        "proves": ["S-ship-04", "S-method-06"],
     },
     {
         "id": "deployment-frequency",
@@ -205,6 +242,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "tag_pattern": "v*",
         "handover_glob": "docs/handovers/*.md",
         "environment": "production",
+        "require_passed_checks": True,
+    },
+    # The two stop points either side of production. Each is off ("none")
+    # until the team says how it is signalled: release tags, pipeline
+    # recordings or the release handovers.
+    "stages": {
+        "version": {"source": "none", "tag_pattern": "", "handover_glob": ""},
+        "customer": {"source": "none", "tag_pattern": "", "handover_glob": ""},
     },
     "work_items": {
         "source": "none",
@@ -237,6 +282,8 @@ REVERT_PATTERN = re.compile(r"This reverts commit ([0-9a-f]{7,40})")
 HANDOVER_PATTERN = re.compile(r"<!--\s*sloop-release:\s*(\{.*?\})\s*-->", re.S)
 OBLIGATIONS_PATTERN = re.compile(r"<!--\s*sloop-obligations:\s*(\{.*?\})\s*-->", re.S)
 REF_PATTERN = re.compile(r"^[A-Za-z0-9._/:@+-]+$")
+STAGES = ("version", "customer")
+STAGE_EVENTS = {"version": "version.released", "customer": "customer.released"}
 
 
 class SourceError(Exception):
@@ -409,14 +456,19 @@ def handover_blocks(root: Path, pattern: str, marker: re.Pattern[str]) -> list[t
     return found
 
 
-def deployments_from_handovers(root: Path, pattern: str) -> list[dict[str, Any]]:
+def deployments_from_handovers(root: Path, pattern: str, stage: str = "production") -> list[dict[str, Any]]:
+    """The releases one kind of handover line records. A line with no
+    `stage` is a production deployment; `"stage": "version"` or
+    `"stage": "customer"` marks the other two stop points."""
     found = []
     for stem, data in handover_blocks(root, pattern, HANDOVER_PATTERN):
         try:
             at = parse_time(data["at"])
         except (ValueError, KeyError, TypeError, AttributeError):
             continue  # an unfilled template line, or a malformed one, is not a deployment
-        if data.get("environment", "production") != "production":
+        if data.get("stage", "production") != stage:
+            continue
+        if stage == "production" and data.get("environment", "production") != "production":
             continue
         deployment = {"ref": str(data.get("release") or stem), "at": at, "sha": str(data.get("sha", ""))}
         if data.get("checks") in ("passed", "failed"):
@@ -511,11 +563,12 @@ def deployment_event(deployment: dict[str, Any], source: str) -> dict[str, Any]:
     }
 
 
-def change_events(deployments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def change_events(deployments: list[dict[str, Any]], stage: str = "") -> list[dict[str, Any]]:
     """One `change.committed` per commit a deployment first shipped, timed when
     it was written. The first deployment in the record has no earlier one to
     bound its range, so its commits are left out rather than counted from the
-    start of the history."""
+    start of the history. With a stage, the releases are versions or customer
+    releases, and each commit's event names the stage it reached."""
     events = []
     for deployment in deployments:
         if not deployment.get("bounded"):
@@ -523,15 +576,59 @@ def change_events(deployments: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for commit in deployment.get("commits", []):
             if commit["merge"] or commit["authored"] > deployment["at"]:
                 continue
-            events.append({
-                "id": f"commit:{commit['sha'][:12]}",
+            event = {
+                "id": f"commit:{commit['sha'][:12]}" + (f"@{stage}" if stage else ""),
                 "type": "change.committed",
                 "at": fmt_time(commit["authored"]),
                 "source": "derived",
                 "ref": commit["sha"][:12],
                 "links": [deployment["ref"]],
-            })
+            }
+            if stage:
+                event["kind"] = stage
+            events.append(event)
     return events
+
+
+def stage_event(stage: str, release: dict[str, Any], source: str) -> dict[str, Any]:
+    event = {
+        "id": f"{stage}:{release['ref']}",
+        "type": STAGE_EVENTS[stage],
+        "at": fmt_time(release["at"]),
+        "source": source,
+        "ref": release["ref"],
+        "links": release.get("links", []),
+    }
+    if release.get("sha"):
+        event["sha"] = release["sha"]
+    return event
+
+
+def stage_releases(
+    root: Path,
+    stage: str,
+    settings: dict[str, Any],
+    events: dict[str, dict[str, Any]],
+    known: dict[str, str],
+) -> list[dict[str, Any]]:
+    """The versions or customer releases, from the source the team chose.
+
+    A recorded customer release may name the version it released instead of a
+    commit; `known` maps version and deployment refs to their commits."""
+    source = settings.get("source", "none")
+    if source == "tags":
+        return deployments_from_tags(root, settings.get("tag_pattern") or "*")
+    if source == "handovers":
+        return deployments_from_handovers(root, settings.get("handover_glob") or "docs/handovers/*.md", stage)
+    if source == "recorded":
+        found = []
+        for event in events.values():
+            if event["type"] != STAGE_EVENTS[stage] or event["source"] != "recorded":
+                continue
+            sha = event.get("sha") or next((known[r] for r in event.get("links", []) if r in known), "")
+            found.append({"ref": event["ref"], "at": parse_time(event["at"]), "sha": sha})
+        return found
+    raise SourceError("not_configured", f"unknown {stage} source {source!r}")
 
 
 def unplanned_events(deployments: list[dict[str, Any]], config: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1006,13 +1103,35 @@ def compute(
         if carrying:
             cycles.append((carrying[0], (carrying[0] - began).total_seconds() / 86400))
 
-    # Each commit's lead time, placed at the deployment that first shipped it.
+    # Each commit's lead time to production, placed at the first deployment
+    # from the one that shipped it onwards with no failed check: a deployment
+    # whose check failed does not count as the change being in production
+    # with its full CI passed.
+    stop_for: dict[str, datetime] = {}
+    passing: datetime | None = None
+    require = config["deployments"].get("require_passed_checks", True)
+    for at, d in reversed(times):
+        if not (require and checks.get(d["ref"]) == "failed"):
+            passing = at
+        if passing is not None:
+            stop_for[d["ref"]] = passing
+    reached = {stage: {e["ref"]: parse_time(e["at"]) for e in of_type.get(kind, [])}
+               for stage, kind in STAGE_EVENTS.items()}
     leads: list[tuple[datetime, float]] = []
+    stage_leads: dict[str, list[tuple[datetime, float]]] = {stage: [] for stage in STAGES}
     for event in of_type.get("change.committed", []):
-        stop = deployed_at.get(event["links"][0]) if event.get("links") else None
+        if not event.get("links"):
+            continue
+        stage = event.get("kind", "")
+        if stage in STAGES:
+            stop = reached[stage].get(event["links"][0])
+            into = stage_leads[stage]
+        else:
+            stop = stop_for.get(event["links"][0])
+            into = leads
         written = parse_time(event["at"])
         if stop and stop >= written:
-            leads.append((stop, (stop - written).total_seconds() / 3600))
+            into.append((stop, (stop - written).total_seconds() / 3600))
 
     # Each failed deployment's recovery time, placed at the recovery.
     recovered: dict[str, datetime] = {}
@@ -1050,6 +1169,8 @@ def compute(
             measure = definition["id"]
             if definition["measure_kind"] == "time":
                 pairs = {"cycle-time": cycles, "change-lead-time": leads,
+                         "time-to-version": stage_leads["version"],
+                         "time-to-customer": stage_leads["customer"],
                          "failed-deployment-recovery-time": recoveries}[measure]
                 values = time_values(pairs, start, end)
                 reading["n"] = len(values)
@@ -1109,6 +1230,12 @@ def compute(
             len({k for k in linked_keys if k not in started})
             if config["work_items"]["source"] != "none" else None
         ),
+        "versions": len(of_type.get("version.released", [])),
+        "customer_releases": len(of_type.get("customer.released", [])),
+        "deployments_held_by_failed_check": (
+            len([d for d in deployments if checks.get(d["ref"]) == "failed"])
+            if config["deployments"].get("require_passed_checks", True) else 0
+        ),
         "failures_attributed": len(of_type.get("failure.attributed", [])),
         "failures_unrecovered": len({r for r in failed_refs if r in deployed_at} - set(recovered)),
         "deployments_without_check_result": (
@@ -1134,6 +1261,10 @@ def source_block(
             return "no_source"
         if need == "obligations" and not present & {"obligation.discharged", "obligation.outstanding"}:
             return "no_source"
+        for stage in STAGES:
+            if (need == f"{stage}_releases" and config["stages"][stage]["source"] == "none"
+                    and STAGE_EVENTS[stage] not in present):
+                return "no_source"
         status = status_of.get(need)
         if status and status != "ok":
             return "source_failed"
@@ -1200,8 +1331,34 @@ def collect(
             events[check["id"]] = check
     sources.append(deploy_status)
 
+    known = {d["ref"]: d.get("sha", "") for d in linked if d.get("sha")}
+    stage_derived: list[dict[str, Any]] = []
+    for stage in STAGES:
+        settings = config["stages"][stage]
+        if settings.get("source", "none") == "none":
+            continue
+        state = {"id": f"{stage}_releases", "adapter": settings["source"], "status": "ok",
+                 "last_sync": fmt_time(as_of)}
+        try:
+            releases = stage_releases(root, stage, settings, events, known)
+        except SourceError as error:
+            state.update(status=error.status, detail=error.detail)
+            releases = []
+        staged, _ = link_deployments(root, releases, projects)
+        for release in staged:
+            event = stage_event(stage, release, settings["source"])
+            prior = events.get(event["id"])
+            if prior and prior["source"] == "recorded":
+                event["links"] = sorted(set(event["links"]) | set(prior.get("links", [])))
+            events[event["id"]] = event
+            if stage == "version" and release.get("sha"):
+                known.setdefault(release["ref"], release["sha"])
+        stage_derived += change_events(staged, stage)
+        sources.append(state)
+
     derived = (
-        failures_from_git(root, linked, shipped, config)
+        stage_derived
+        + failures_from_git(root, linked, shipped, config)
         + change_events(linked)
         + unplanned_events(linked, config)
         + obligations_from_handovers(root, deploy["handover_glob"], {d["ref"]: d["at"] for d in linked})
@@ -1466,11 +1623,13 @@ def record(root: Path, *recorded: dict[str, Any]) -> None:
 # The measures as RDF, in the terms of the ontology in ../ontology/
 
 ONTOLOGY_IRI = "https://dromologue.ai/ns/sloop#"
-ONTOLOGY_VERSION = "1.0.0"
+ONTOLOGY_VERSION = "1.1.0"
 MEASURE_TERMS = {
     "cycle-time": "CycleTime",
     "change-failure-rate": "ChangeFailureRate",
     "change-lead-time": "ChangeLeadTime",
+    "time-to-version": "TimeToVersion",
+    "time-to-customer": "TimeToCustomer",
     "deployment-frequency": "DeploymentFrequency",
     "rework-rate": "ReworkRate",
     "failed-deployment-recovery-time": "FailedDeploymentRecoveryTime",
@@ -1608,6 +1767,15 @@ def init(root: Path, args: argparse.Namespace) -> list[str]:
             config["checks"]["repository"] = args.checks_repository
         if args.handover_glob:
             config["deployments"]["handover_glob"] = args.handover_glob
+        for stage in STAGES:
+            source = getattr(args, f"{stage}_source")
+            settings = config["stages"][stage]
+            settings["source"] = source
+            settings["tag_pattern"] = getattr(args, f"{stage}_tag_pattern")
+            if source == "handovers":
+                settings["handover_glob"] = args.handover_glob or config["deployments"]["handover_glob"]
+            if source == "tags" and not settings["tag_pattern"]:
+                raise SystemExit(f"--{stage}-source tags needs --{stage}-tag-pattern.")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         done.append(f"Wrote {path.relative_to(root)}.")
@@ -1799,6 +1967,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="where to read whether a deployed commit had a failed check")
     p_init.add_argument("--checks-repository", default="", help="owner/name, if origin is not the GitHub repository")
     p_init.add_argument("--handover-glob", default="", help="where Ship's release handovers are kept")
+    for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
+        p_init.add_argument(f"--{stage}-source", choices=["none", "tags", "recorded", "handovers"], default="none",
+                            help=f"how the record shows that {meaning}")
+        p_init.add_argument(f"--{stage}-tag-pattern", default="", help=f"the tags that mark that {meaning}")
     p_init.add_argument("--force", action="store_true")
 
     p_collect = commands.add_parser("collect", help="read every source and update the shared measures")
@@ -1816,6 +1988,15 @@ def main(argv: list[str] | None = None) -> int:
     p_dep.add_argument("--unplanned", action="store_true", help="the deployment fixed or undid something in production")
     p_dep.add_argument("--checks", choices=["passed", "failed"], default="",
                        help="whether every check on the deployed commit had passed")
+
+    p_rel = commands.add_parser("record-release",
+                                help="record that a version was released, or a release reached customers")
+    p_rel.add_argument("--stage", required=True, choices=list(STAGES))
+    p_rel.add_argument("--ref", required=True, help="the version or release identifier")
+    p_rel.add_argument("--sha", default="", help="the commit released")
+    p_rel.add_argument("--of", default="",
+                       help="for a customer release, the version or deployment it released, instead of --sha")
+    p_rel.add_argument("--at", default="", help="ISO 8601 time; default now")
 
     p_fail = commands.add_parser("record-failure", help="record a rollback or incident against a deployment")
     p_fail.add_argument("--deployment", required=True, help="the deployment's ref")
@@ -1897,6 +2078,19 @@ def main(argv: list[str] | None = None) -> int:
             recorded.append(check_event(args.ref, at, args.checks, "recorded"))
         return with_store(args, root, lambda store: (record(store.path, *recorded), f"Recorded deployment {args.ref}.")[1],
                           writes=True, message=f"measures: record deployment {args.ref}")
+
+    if args.command == "record-release":
+        if not (args.sha or args.of):
+            parser.error("record-release needs --sha, or --of naming the version it released")
+        for value in (args.ref, args.of):
+            if value and not REF_PATTERN.match(value):
+                parser.error(f"{value!r} is not a usable identifier")
+        at = parse_time(args.at) if args.at else now_utc()
+        event = stage_event(args.stage, {"ref": args.ref, "at": at, "sha": args.sha,
+                                         "links": [args.of] if args.of else []}, "recorded")
+        return with_store(args, root, lambda store: (record(store.path, event),
+                          f"Recorded {args.stage} release {args.ref}.")[1],
+                          writes=True, message=f"measures: record {args.stage} release {args.ref}")
 
     if args.command == "record-recovery":
         at = parse_time(args.at) if args.at else now_utc()

@@ -17,7 +17,10 @@ Set `"unplanned": true` when the release was made to fix or undo something in
 production, so rework rate counts it. Set `"checks"` to `"failed"` when the
 release went out with any required check on the deployed commit not passed; a
 release shipped past a failed check is counted, never hidden. The
-`sloop-obligations` line lists the selected obligations this release
+Where the measures read versions or customer releases from the handovers, add
+a line like the release line with `"stage": "version"` or `"stage":
+"customer"`, timed when the version was released or the release reached
+customers. The `sloop-obligations` line lists the selected obligations this release
 discharged and those still outstanding, from the obligations file; leave it out
 when the plan selected none.
 

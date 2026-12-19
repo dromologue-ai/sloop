@@ -27,7 +27,7 @@ decided, and [S-method-08](../practices/S-method-08.md) checks that the record
 states the selected practices ran. The handovers written before each reset are
 the record of it.
 
-Across changes none of the eight measures lists this practice as evidence. The
+Across changes none of the ten measures lists this practice as evidence. The
 change record is the reading.
 
 Source: [sloop-ship](../../../skills/sloop-ship/SKILL.md), the working

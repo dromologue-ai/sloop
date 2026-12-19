@@ -24,7 +24,7 @@ figure describes only the easy part.
 On each change the gate checks that each entry in the exclusions carries a name
 and a date in the future. It is read off the obligations file.
 
-Across changes none of the eight measures lists this move as evidence. [Obligations
+Across changes none of the ten measures lists this move as evidence. [Obligations
 discharged](../measures/obligations-discharged.md) counts only the selected
 set, so it cannot see exclusions; a team that reads that measure should read
 the size of the exclusions beside it.

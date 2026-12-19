@@ -14,10 +14,10 @@ description: >
   change. The loop as a whole is in the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.3.0"
+  version: "2.4.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.0.0"
+  ontology-version: "1.1.0"
   skill-o: "1.2"
 ---
 

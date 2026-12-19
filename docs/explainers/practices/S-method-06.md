@@ -30,6 +30,9 @@ lists this move as evidence. A loop whose verdicts open the next change keeps
 releasing; a loop whose verdicts go unread waits on the backlog, and releases
 less often. Deployment frequency is read against [change failure
 rate](../measures/change-failure-rate.md), because releasing more often is worth
-nothing if more of what is released fails.
+nothing if more of what is released fails. [Time to
+customer](../measures/time-to-customer.md) also lists this move: a verdict read
+from real signal needs customers to have the change, so the time to reach them
+sets how soon the verdict can be read.
 
 Source: [sloop-method](../../../skills/sloop-method/SKILL.md), principle 5.

@@ -26,7 +26,7 @@ marked non-negotiable without a recorded amendment carrying a justification and
 a version bump. It is read off the constitution's own history and the change
 record.
 
-Across changes none of the eight measures lists this move as evidence. The gate
+Across changes none of the ten measures lists this move as evidence. The gate
 is the only reading, and the constitution's version history is the record a
 reviewer or auditor would read.
 

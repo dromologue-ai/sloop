@@ -70,6 +70,19 @@ def tag_pattern(tags: list[str]) -> str:
     return "*"
 
 
+def tag_families(tags: list[str]) -> dict[str, int]:
+    """The kinds of tag the repository keeps, by shape, such as `v*` and
+    `ga-*`, so the team can say which marks which stop point."""
+    families: collections.Counter[str] = collections.Counter()
+    for tag in tags:
+        prefix = re.match(r"^[A-Za-z_./-]*", tag).group(0)
+        rest = tag[len(prefix):]
+        suffix = re.sub(r"^[0-9.]*", "", rest)
+        suffix = re.match(r"^[-+._]?[A-Za-z]*", suffix).group(0) if suffix else ""
+        families[f"{prefix}*{suffix}*" if suffix else f"{prefix}*"] += 1
+    return dict(families.most_common(6))
+
+
 def detect(root: Path) -> dict[str, Any]:
     """What the repository already shows: its remote, tags, handovers,
     deployment workflows and the work item keys in its commits."""
@@ -80,6 +93,7 @@ def detect(root: Path) -> dict[str, Any]:
     tags = [t for t in quiet(root, "tag", "--list").split() if t]
     found["tags"] = len(tags)
     found["tag_pattern"] = tag_pattern(tags)
+    found["tag_families"] = tag_families(tags)
 
     handovers = sorted(
         str(p.parent.relative_to(root))
@@ -225,7 +239,7 @@ def install(args: argparse.Namespace) -> list[str]:
         f"Repository: {root}",
         f"Copy the measures skill to {skills_dir}/{SKILL}/"
         + (" (replacing the copy there)" if target.exists() else ""),
-        f"Deployments read from: {deployments}"
+        f"In production with full CI passed (deployments) read from: {deployments}"
         + (f", tags matching {pattern} ({found['tags']} tags now)" if deployments == "tags" else "")
         + (f", handovers in {args.handover_glob or found['handover_glob']}" if deployments == "handovers" else ""),
         "Work items: " + (f"Jira projects {', '.join(args.jira_project)}" if args.jira_project
@@ -233,6 +247,23 @@ def install(args: argparse.Namespace) -> list[str]:
                           + (f" (commits mention {', '.join(found['work_item_projects'])}: pass "
                              "--jira-project to read them)" if found["work_item_projects"] else "")),
         f"Check results: {checks}",
+    ]
+    stages = {}
+    for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
+        source = getattr(args, f"{stage}_source") or "none"
+        pattern_for = getattr(args, f"{stage}_tag_pattern")
+        if source == "tags" and not pattern_for:
+            raise Refusal(f"--{stage}-source tags needs --{stage}-tag-pattern.")
+        stages[stage] = (source, pattern_for)
+        plan.append(f"When {meaning}: " + (
+            f"tags matching {pattern_for}" if source == "tags" else
+            "recorded by the pipeline with measures.py record-release" if source == "recorded" else
+            "read from the handovers" if source == "handovers" else
+            "not set up, so time to " + stage + " reads 'no source'"))
+    if len(found["tag_families"]) > 1:
+        plan.append("Tag families found: " + ", ".join(f"{k} ({n})" for k, n in found["tag_families"].items())
+                    + ". Say which marks a version, production and customer release.")
+    plan += [
         f"Nightly job: {WORKFLOW}" if ci == "github" else
         "Nightly job: none written; run `measures.py collect` nightly from your scheduler",
     ]
@@ -259,6 +290,10 @@ def install(args: argparse.Namespace) -> list[str]:
         init += ["--handover-glob", args.handover_glob or found["handover_glob"]]
     for key in args.jira_project:
         init += ["--jira-project", key]
+    for stage, (source, pattern_for) in stages.items():
+        init += [f"--{stage}-source", source]
+        if pattern_for:
+            init += [f"--{stage}-tag-pattern", pattern_for]
     if args.force:
         init.append("--force")
     result = measures(root, script, *init)
@@ -301,6 +336,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--handover-glob", default="")
     parser.add_argument("--jira-project", action="append", default=[], help="a Jira project key; repeat for more")
     parser.add_argument("--checks", choices=["none", "github"], default="")
+    for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
+        parser.add_argument(f"--{stage}-source", choices=["none", "tags", "recorded", "handovers"], default="",
+                            help=f"how the record shows that {meaning} (default: not set up)")
+        parser.add_argument(f"--{stage}-tag-pattern", default="", help=f"the tags that mark that {meaning}")
     parser.add_argument("--ci", choices=["none", "github"], default="", help="write the nightly job for this CI")
     parser.add_argument("--force", action="store_true", help="replace an existing configuration and job")
     parser.add_argument("--detect", action="store_true", help="print what the repository shows, as JSON, and stop")

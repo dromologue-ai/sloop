@@ -25,7 +25,7 @@ carrying its marker, and that the coverage check finds no criterion without one
 and no marker pointing at nothing. It is read off the test files and the
 regenerated coverage matrix.
 
-Across changes none of the eight measures lists this move as evidence. Its
+Across changes none of the ten measures lists this move as evidence. Its
 release-time counterpart, [S-ship-02](S-ship-02.md), is the evidence for
 [change failure rate](../measures/change-failure-rate.md), [rework
 rate](../measures/rework-rate.md) and [releases shipped past a failed

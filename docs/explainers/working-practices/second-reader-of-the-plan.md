@@ -28,7 +28,7 @@ obligations' confirmer switch it on where the plan shows a signal Scope missed.
 The plan records the reader's findings and the author's answers, and
 [S-scaffold-08](../practices/S-scaffold-08.md) checks the plan as a whole.
 
-Across changes none of the eight measures lists this practice as evidence. The
+Across changes none of the ten measures lists this practice as evidence. The
 gate is the reading.
 
 Source: [sloop-scaffold](../../../skills/sloop-scaffold/SKILL.md), writing the

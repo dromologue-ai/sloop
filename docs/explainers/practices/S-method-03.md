@@ -31,7 +31,7 @@ On each change the gate checks that no identifier has moved from the number it
 carried before the change, and that every retired requirement carries a dated
 supersession note. It is read off the specification and its version history.
 
-Across changes none of the eight measures lists this move as evidence. Its
+Across changes none of the ten measures lists this move as evidence. Its
 lapse shows as coverage check failures at release, and reaches [releases shipped
 past a failed check](../measures/releases-past-failed-check.md) only where a team
 released over them.

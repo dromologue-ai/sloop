@@ -31,7 +31,7 @@ found lapsed was put to the team lead, and that each one they took on has a row
 naming them, the date and the iteration it is due by. It is read off the plan's
 undertakings against the last handover and review.
 
-Across changes none of the eight measures lists this move as evidence, but this
+Across changes none of the ten measures lists this move as evidence, but this
 is where the measures are used. [S-measures-06](S-measures-06.md) requires a
 reading that moved against the team's baseline to be cited here, or in a Scope
 for a change to the way of working, within the next period.

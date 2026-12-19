@@ -29,7 +29,7 @@ an ADDED delta with its own criteria or gone. A criterion found at Ship has a
 recorded red run before its green one. It is read off the change against the
 specification.
 
-Across changes none of the eight measures lists this move as evidence. The gate
+Across changes none of the ten measures lists this move as evidence. The gate
 is the reading.
 
 Source: [sloop-ship](../../../skills/sloop-ship/SKILL.md), principle 1.

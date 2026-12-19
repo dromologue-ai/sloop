@@ -25,7 +25,7 @@ On each change the gate checks that the advisory findings were written before
 Guided work was called done, and that no finding among them stopped a release
 on its own. It is read off the advisory findings.
 
-Across changes none of the eight measures lists this move as evidence. The gate
+Across changes none of the ten measures lists this move as evidence. The gate
 is the reading.
 
 Source: [sloop-ship](../../../skills/sloop-ship/SKILL.md), principle 3.

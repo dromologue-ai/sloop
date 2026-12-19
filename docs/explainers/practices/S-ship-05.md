@@ -22,7 +22,7 @@ On each change the gate checks that the release record carries a verdict read
 from the identified signal, and that the delta reopening Scope cites it. It is
 read off the release record and the next change's Scope artefact.
 
-Across changes none of the eight measures lists this move as evidence.
+Across changes none of the ten measures lists this move as evidence.
 [Deployment frequency](../measures/deployment-frequency.md) lists S-method-06,
 the method-level form of the same rule.
 

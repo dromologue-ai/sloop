@@ -33,7 +33,7 @@ carries the requester's confirmation of the hypothesis as played back, and asks
 nothing the reading already answered. It is read off the Scope artefact, or the
 change record in Lean.
 
-Across changes none of the eight measures lists this move as evidence. A
+Across changes none of the ten measures lists this move as evidence. A
 misunderstood request surfaces as rework, so a lapse may show in [rework
 rate](../measures/rework-rate.md), but that measure counts unplanned
 deployments from any cause.
