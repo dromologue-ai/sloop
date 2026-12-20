@@ -1143,6 +1143,140 @@ def dashboard_document(months: list[str], sprints: list[str]) -> dict:
                                               "work_items_without_start": None, "failures_attributed": 0}}
 
 
+class TicketAddress(unittest.TestCase):
+    """measures.json says where a ticket is opened, as the team set it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Repo(Path(self.tmp.name))
+        self.repo.commit("PAY-1 change", "2026-12-01T10:00:00Z")
+        self.repo.tag("v1", "2026-12-01T12:00:00Z")
+        self.saved = {k: os.environ.pop(k, None) for k in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "JIRA_BASE_URL")}
+        os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+
+    def tearDown(self):
+        os.environ.pop("SLOOP_MEASURES_NOW", None)
+        for key, value in self.saved.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+        self.tmp.cleanup()
+
+    @staticmethod
+    def offline(method, path, body):
+        raise m.SourceError("failed", "offline in tests")
+
+    def document(self, **work_items):
+        self.repo.config(work_items=work_items)
+        return m.collect(self.repo.path, http=self.offline)["document"]
+
+    def test_a_set_address_is_written_as_given(self):
+        # SPEC: AC-TRACK-01
+        url = "https://acme.atlassian.net/browse/{key}"
+        document = self.document(source="jira", project_keys=["PAY"], browse_url=url)
+        self.assertEqual(document["tracker"], {"source": "jira", "browse_url": url})
+        self.assertEqual(document["schema_version"], "1.6.0")
+        self.assertEqual(list(document).index("tracker"), list(document).index("sources") + 1)
+
+    def test_no_address_is_taken_from_the_environment(self):
+        # SPEC: AC-TRACK-02
+        os.environ["JIRA_BASE_URL"] = "https://internal.example.net"
+        document = self.document(source="jira", project_keys=["PAY"])
+        self.assertEqual(document["tracker"], {"source": "jira"})
+        self.assertNotIn("internal.example.net", json.dumps(document))
+        self.assertEqual(self.document(source="linear-like")["tracker"], {"source": "linear-like"})
+
+    def test_github_sources_derive_their_address(self):
+        # SPEC: AC-TRACK-03
+        run(self.repo.path, "git", "remote", "add", "origin", "https://github.com/acme/app.git")
+        self.assertEqual(self.document(source="github")["tracker"],
+                         {"source": "github", "browse_url": "https://github.com/acme/app/issues/{number}"})
+        self.assertEqual(self.document(source="pull_requests")["tracker"],
+                         {"source": "pull_requests", "browse_url": "https://github.com/acme/app/pull/{number}"})
+        self.assertEqual(self.document(source="github", repository="acme/stories")["tracker"]["browse_url"],
+                         "https://github.com/acme/stories/issues/{number}")
+        os.environ["GITHUB_SERVER_URL"] = "https://git.acme.example/"
+        self.assertEqual(self.document(source="pull_requests")["tracker"]["browse_url"],
+                         "https://git.acme.example/acme/app/pull/{number}")
+        # A team's own setting wins over the derived address.
+        override = "https://issues.acme.example/{number}"
+        self.assertEqual(self.document(source="github", browse_url=override)["tracker"]["browse_url"], override)
+
+    def test_a_malformed_address_fails_configuration_validation(self):
+        # SPEC: AC-TRACK-04
+        for bad in ("http://acme.atlassian.net/browse/{key}", "https://acme.atlassian.net/browse/",
+                    "https://acme.atlassian.net/{key}/{number}", "https://acme.example/browse /{key}"):
+            errors = m.config_errors(m.merge(m.DEFAULT_CONFIG, {"work_items": {"browse_url": bad}}))
+            self.assertEqual(len(errors), 1, bad)
+            self.assertIn("work_items.browse_url", errors[0])
+        good = m.merge(m.DEFAULT_CONFIG, {"work_items": {"browse_url": "https://acme.example/i/{number}"}})
+        self.assertEqual(m.config_errors(good), [])
+        with self.assertRaises(SystemExit) as refused:
+            with redirect_stdout(io.StringIO()):
+                m.main(["--root", str(self.repo.path), "--local", "init", "--work-items", "jira",
+                        "--jira-project", "PAY", "--browse-url", "https://acme.example/browse/"])
+        self.assertIn("work_items.browse_url", str(refused.exception))
+        # A malformed setting already in the file is reported by validate and never written out.
+        with redirect_stderr(io.StringIO()):
+            document = self.document(source="jira", browse_url="acme.example/{key}")
+        self.assertEqual(document["tracker"], {"source": "jira"})
+        m.write_document(self.repo.path, document)
+        errors = m.validate_all(self.repo.path)
+        self.assertTrue(any("work_items.browse_url" in e for e in errors), errors)
+
+    def test_no_tracker_means_no_block(self):
+        # SPEC: AC-TRACK-05
+        self.assertNotIn("tracker", self.document(source="none"))
+
+    def test_validate_reads_old_and_new_documents(self):
+        # SPEC: AC-TRACK-06
+        schema = m.load_schema()
+        document = self.document(source="jira", browse_url="https://acme.atlassian.net/browse/{key}")
+        self.assertEqual(m.validate(document, schema, schema), [])
+        bare = dict(document, tracker={"source": "jira"})
+        self.assertEqual(m.validate(bare, schema, schema), [])
+        old = {k: v for k, v in document.items() if k != "tracker"}
+        old["schema_version"] = "1.5.0"
+        self.assertEqual(m.validate(old, schema, schema), [])
+        for bad in ("http://acme.example/{key}", "https://acme.example/browse/", "https://a b/{key}"):
+            self.assertTrue(m.validate(dict(document, tracker={"source": "jira", "browse_url": bad}), schema, schema), bad)
+        extra = dict(document, tracker={"source": "jira", "title": "Client"})
+        self.assertTrue(m.validate(extra, schema, schema))
+        # The command applies the same rule, a second placeholder included.
+        twice = dict(document, tracker={"source": "jira", "browse_url": "https://a.example/{key}/{number}"})
+        m.write_document(self.repo.path, twice)
+        self.assertTrue(any("tracker.browse_url" in e for e in m.validate_all(self.repo.path)))
+        m.write_document(self.repo.path, document)
+        self.assertEqual(m.validate_all(self.repo.path), [])
+
+    def test_no_event_holds_an_address(self):
+        # SPEC: AC-TRACK-07
+        url = "https://acme.atlassian.net/browse/{key}"
+        http, _ = JiraAdapterClock().fake([{"created": "2026-12-02T09:00:00.000+0000",
+                                            "items": [{"field": "status", "to": "3"}]}])
+        jira = m.merge(JIRA_CONFIG, {"work_items": {"browse_url": url}})
+        events = m.JiraAdapter(http, jira).work_item_events(None)
+        issues, _ = GitHubIssuesClock().fake(
+            [{"number": 12, "state": "closed", "state_reason": "completed", "labels": [],
+              "html_url": "https://github.com/example/shop/issues/12"}],
+            {12: [{"event": "closed", "state_reason": "completed", "created_at": "2026-12-05T09:00:00Z"}]})
+        events += m.GitHubIssuesAdapter(issues, GITHUB_CONFIG, "example/shop", {}).work_item_events(None)
+
+        def pulls(method, path, body):
+            if "/commits" in path:
+                return [{"commit": {"author": {"date": "2026-12-01T09:00:00Z"}}}]
+            return [{"number": 41, "created_at": "2026-12-02T10:00:00Z", "updated_at": "2026-12-03T10:00:00Z",
+                     "merged_at": "2026-12-03T09:00:00Z", "html_url": "https://github.com/example/shop/pull/41"}
+                    ] if "page=1" in path else []
+        pr_config = m.merge(m.DEFAULT_CONFIG, {"work_items": {"source": "pull_requests"}})
+        events += m.GitHubPullsAdapter(pulls, pr_config, "example/shop").work_item_events(None)
+        self.assertTrue(events)
+        self.assertNotIn("://", json.dumps(events))
+        self.repo.config(work_items={"source": "jira", "project_keys": ["PAY"], "browse_url": url})
+        result = m.collect(self.repo.path, http=self.offline)
+        self.assertNotIn("://", json.dumps(list(result["events"].values())))
+
+
 class Dashboard(unittest.TestCase):
     EVENTS = [deploy(f"v{i}", f"2026-12-{i:02d}T12:00:00Z") for i in range(1, 7)] + [
         {"id": "step:1", "type": "loop.step", "at": "2026-12-02T09:00:00Z", "source": "recorded",

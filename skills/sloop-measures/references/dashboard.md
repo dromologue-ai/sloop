@@ -27,6 +27,13 @@ Two things, both from the repository's store, and nothing else:
 - `measures/events/*.jsonl`: the dated events. The dashboard counts them for
   the stages and reads the S Loop runs from them, and says that it does.
 
+A dashboard that links a ticket key to its ticket builds the link from the
+measures file's `tracker.browse_url`, putting the key in place of `{key}` or
+the digits after its last hyphen in place of `{number}`, and never from a
+configuration or environment of its own. Where the file has no `tracker`, or
+no `browse_url` in it (any file before schema 1.6.0 among them), no address is
+known and the key is shown as plain text.
+
 It keeps no copy of either and holds no figure of its own. A dashboard over
 several repositories reads each repository's store in turn.
 

@@ -28,7 +28,8 @@
     "exclude_issue_types": [
       "Epic"
     ],
-    "lookback_days": 365
+    "lookback_days": 365,
+    "browse_url": "https://yourteam.atlassian.net/browse/{key}"
   },
   "failures": {
     "sources": [

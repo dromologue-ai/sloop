@@ -18,7 +18,7 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.8.0"
+  version: "2.9.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.3.0"
@@ -108,7 +108,9 @@ recordings. [`references/setup.md`](references/setup.md) says, measure by
 measure, what to set up so that every one reads.
 
 **It produces:** `measures/measures.json`, the readings, with the definitions
-they were read under, the state of each source and the quality of the data;
+they were read under, the state of each source, the quality of the data and,
+where the team set one or the tracker is on GitHub, the address at which a
+ticket is opened (`tracker`), so any reader can turn a key into a link;
 and `measures/events/`, the dated events behind every reading, one file a
 month, including each S Loop step recorded with `record-step`, so a run can
 be read back step by step with its fixes. Every measure is read for each

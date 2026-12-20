@@ -11,7 +11,7 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.3.0"
@@ -57,7 +57,13 @@ team's usual review.
    from where the code is hosted: Jira (and which project keys, offering any
    the plan found, such as `SHOP`), GitHub Issues (in this repository or
    another), or nowhere, in which case each pull request is the work item on
-   GitHub. A repository on GitHub may well keep its stories in Jira. Ask which
+   GitHub. A repository on GitHub may well keep its stories in Jira. Where the
+   stories are kept anywhere but GitHub, and not nowhere, ask: "Where does a
+   person open a ticket? Give the address with {key} where the ticket key
+   goes, for example https://yourteam.atlassian.net/browse/{key}. Leave it
+   blank to keep tickets as plain keys." For GitHub Issues and pull requests
+   the plan shows the address it derived; offer the team the chance to
+   override it. Ask which
    CI checks, if any, encode the team's obligations. Do not ask about anything
    the plan already shows.
 
@@ -73,6 +79,8 @@ team's usual review.
    (repeated), `--work-items jira --jira-project SHOP`, `--work-items github`
    or `--work-items pull_requests`
    (with `--work-items-repository owner/name` if the issues live elsewhere),
+   `--browse-url 'https://yourteam.atlassian.net/browse/{key}'` with the
+   ticket address the team gave,
    `--deployments recorded`, `--handover-glob`,
    `--sprint-start 2026-01-05 --sprint-weeks 2` (or `--sprint-days` where a
    sprint is not whole weeks),
@@ -164,6 +172,12 @@ sprint and the cadence in weeks; given `--sprint-start` and `--sprint-weeks`,
 the configuration holds that start and that many weeks in days, and a start
 that is not a date, or a length given twice, is refused before anything is
 written.
+
+**AC-INST-11.** The plan asks where a person opens a ticket only for a work
+tracker that is neither GitHub-hosted nor none; for GitHub Issues and pull
+requests it shows the derived address instead. Given `--browse-url`, the
+configuration holds it as `work_items.browse_url`, and one without `https://`
+or exactly one placeholder is refused before anything is written.
 
 ## References
 
