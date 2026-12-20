@@ -109,7 +109,7 @@ is improved at another's cost.
 | [Time to version](measures/time-to-version.md) | hours from commit to a released version | throughput | releases shipped past a failed check |
 | [Change lead time](measures/change-lead-time.md) | hours from commit to production with full CI passed | throughput | rework rate |
 | [Time to customer](measures/time-to-customer.md) | hours from commit to a release to customers | throughput | change failure rate |
-| [Deployment frequency](measures/deployment-frequency.md) | production deployments per week | throughput | change failure rate |
+| [Deployment frequency](measures/deployment-frequency.md) | production deployments per sprint | throughput | change failure rate |
 | [Failed deployment recovery time](measures/failed-deployment-recovery-time.md) | hours from a failed deployment to its recovery | throughput | change failure rate |
 | [Change failure rate](measures/change-failure-rate.md) | share of deployments that failed | instability | |
 | [Rework rate](measures/rework-rate.md) | share of deployments that were unplanned | instability | |

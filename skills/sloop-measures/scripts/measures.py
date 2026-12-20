@@ -41,8 +41,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.6.1"
-SCHEMA_VERSION = "1.4.0"
+GENERATOR_VERSION = "0.7.0"
+SCHEMA_VERSION = "1.5.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
     "https://raw.githubusercontent.com/dromologue-ai/sloop/main/"
@@ -55,7 +55,7 @@ CONFIG_FILE = "config.json"
 OUTPUT_FILE = "measures.json"
 EVENTS_DIR = "events"
 MONTHS_REPORTED = 12
-WEEKS_REPORTED = 13
+SPRINTS_REPORTED = 13
 
 # The standard definitions. A change to any of these raises its version and
 # records the date in references/definitions.md (S-measures-04).
@@ -154,15 +154,16 @@ DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "id": "deployment-frequency",
-        "version": "1.1.0",
+        "version": "2.0.0",
         "label": "Deployment frequency",
         "description": (
-            "Production deployments per week over the part of the period the "
+            "Production deployments per sprint (fourteen days unless the "
+            "sprints are set otherwise) over the part of the period the "
             "deployment record covers, read once it covers the whole period or "
             "at least seven days of it."
         ),
         "measure_kind": "count",
-        "unit": "deployments per week",
+        "unit": "deployments per sprint",
         "frequency": "monthly",
         "numerator": "deployment.succeeded",
         "requires": ["deployments"],
@@ -276,6 +277,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # is discharged at a release when that check passed on its commit.
     "obligations": {"source": "handovers", "names": []},
     "windows_days": [30, 90],
+    # Readings are also made for each sprint: consecutive spans of
+    # length_days, counted from start, which is the first day of any sprint.
+    "sprints": {"start": "2024-01-01", "length_days": 14},
     "checks": {
         "source": "none",
         "names": [],
@@ -1368,7 +1372,8 @@ def month_bounds(month: str) -> tuple[datetime, datetime]:
     return start, following
 
 
-def periods(as_of: datetime, windows: list[int], first: datetime | None) -> list[dict[str, Any]]:
+def periods(as_of: datetime, windows: list[int], first: datetime | None,
+            sprints: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     found = []
     for days in windows:
         found.append(
@@ -1384,21 +1389,23 @@ def periods(as_of: datetime, windows: list[int], first: datetime | None) -> list
             break
         months.append({"period": month, "start": start, "end": min(end, as_of)})
         month = (start - timedelta(days=1)).strftime("%Y-%m")
-    weeks = []
-    start = (as_of - timedelta(days=as_of.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
-    while len(weeks) < WEEKS_REPORTED:
-        end = start + timedelta(days=7)
+    found += months
+    settings = sprints or DEFAULT_CONFIG["sprints"]
+    length = timedelta(days=int(settings["length_days"]))
+    anchor = datetime.strptime(settings["start"], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    start = anchor + length * ((as_of - anchor) // length)
+    for _ in range(SPRINTS_REPORTED):
+        end = start + length
         if end <= first:
             break
-        weeks.append({"period": week_label(start), "start": start, "end": min(end, as_of)})
-        start -= timedelta(days=7)
-    return found + months + weeks
+        found.append({"period": sprint_label(start), "start": start, "end": min(end, as_of)})
+        start -= length
+    return found
 
 
-def week_label(start: datetime) -> str:
-    """The ISO week a Monday starts, such as 2026-W51."""
-    year, week, _ = start.isocalendar()
-    return f"{year}-W{week:02d}"
+def sprint_label(start: datetime) -> str:
+    """The sprint that begins on a day, such as sprint-2026-12-14."""
+    return "sprint-" + start.strftime("%Y-%m-%d")
 
 
 def time_values(pairs: list[tuple[datetime, float]], start: datetime, end: datetime) -> list[float]:
@@ -1488,9 +1495,10 @@ def compute(
     status_of = {s["id"]: s["status"] for s in sources}
     first = times[0][0] if times else None
     readings = []
+    sprint_days = int(config.get("sprints", DEFAULT_CONFIG["sprints"])["length_days"])
     for definition in DEFINITIONS:
         blocked = source_block(definition, config, status_of, present)
-        for window in periods(as_of, config["windows_days"], first):
+        for window in periods(as_of, config["windows_days"], first, config.get("sprints")):
             start, end = window["start"], window["end"]
             reading: dict[str, Any] = {
                 "measure": definition["id"],
@@ -1526,7 +1534,7 @@ def compute(
                 covered = math.ceil((end - covered_from).total_seconds() / 86400 - 1e-9)
                 enough = first is not None and covered > 0 and (first <= start or covered >= 7)
                 if enough:
-                    reading["value"] = round(len(in_window) / (covered / 7), 2)
+                    reading["value"] = round(len(in_window) / (covered / sprint_days), 2)
             else:
                 if measure == "change-failure-rate":
                     population = in_window
@@ -2039,7 +2047,7 @@ def record(root: Path, *recorded: dict[str, Any]) -> None:
 # The measures as RDF, in the terms of the ontology in ../ontology/
 
 ONTOLOGY_IRI = "https://dromologue.ai/ns/sloop#"
-ONTOLOGY_VERSION = "1.2.0"
+ONTOLOGY_VERSION = "1.3.0"
 MEASURE_TERMS = {
     "cycle-time": "CycleTime",
     "change-failure-rate": "ChangeFailureRate",
@@ -2193,6 +2201,16 @@ def init(root: Path, args: argparse.Namespace, ignore: bool = True) -> list[str]
             config["obligations"] = {"source": "checks", "names": args.obligation_check}
         if args.handover_glob:
             config["deployments"]["handover_glob"] = args.handover_glob
+        if getattr(args, "sprint_start", ""):
+            try:
+                datetime.strptime(args.sprint_start, "%Y-%m-%d")
+            except ValueError:
+                raise SystemExit("--sprint-start takes a date, YYYY-MM-DD: the first day of any one sprint.")
+            config["sprints"]["start"] = args.sprint_start
+        if getattr(args, "sprint_days", 0):
+            if args.sprint_days < 1:
+                raise SystemExit("--sprint-days takes a whole number of days, 1 or more.")
+            config["sprints"]["length_days"] = args.sprint_days
         for stage in STAGES:
             source = getattr(args, f"{stage}_source")
             settings = config["stages"][stage]
@@ -2443,6 +2461,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="a CI check that encodes one selected obligation; repeat for more"
                              " (default: obligations are read from the release handovers)")
     p_init.add_argument("--handover-glob", default="", help="where Ship's release handovers are kept")
+    p_init.add_argument("--sprint-start", default="", help="the first day of any one sprint, YYYY-MM-DD (default 2024-01-01)")
+    p_init.add_argument("--sprint-days", type=int, default=0, help="days in a sprint (default 14)")
     for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
         p_init.add_argument(f"--{stage}-source", choices=["none", "tags", "releases", "recorded", "handovers"], default="none",
                             help=f"how the record shows that {meaning}")

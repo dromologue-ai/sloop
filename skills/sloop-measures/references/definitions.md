@@ -82,11 +82,14 @@ an in-progress state to the first production deployment that carries it.
 - **Aggregates:** the median, which is the reading's value, and the 85th
   percentile, by linear interpolation between the closest ranks. Never the mean:
   cycle times are heavily skewed, and one stuck item moves a mean a long way.
-- **Periods:** each calendar month, each ISO week (Monday to Sunday, named
-  such as `2026-W51`), and the rolling 30 and 90 days to the as-of date. The
-  current month and week are read to the as-of date. Twelve months and
-  thirteen weeks are kept, none before the first deployment in the record, so
-  a young repository has a weekly trend before it has a monthly one.
+- **Periods:** each calendar month, each sprint, and the rolling 30 and 90
+  days to the as-of date. A sprint is two weeks unless `sprints.length_days`
+  says otherwise, counted from `sprints.start`, which is the first day of any
+  sprint (default 2024-01-01, a Monday), and is named by its first day, such
+  as `sprint-2026-12-14`. The current month and sprint are read to the as-of
+  date. Twelve months and thirteen sprints are kept, none before the first
+  deployment in the record, so a young repository has a trend from its second
+  sprint.
 - **Minimum evidence:** 5 items. **Maximum age:** 7 days.
 - **Evidence for:** S-specify-05, tasks small enough to state their own check;
   S-method-05, one change in flight.
@@ -111,10 +114,11 @@ either side of it.
 - **AC-CT-04.** Given fewer items than the minimum evidence, the reading's
   status is `insufficient_evidence` and it carries no value, only n.
 - **AC-CT-05.** Given no work item source, the reading's status is `no_source`.
-- **AC-PER-01.** Given deployments from a Friday in one month to the middle of
-  the next, every measure has a reading for each ISO week from the first
-  deployment's week to the as-of date's, each week runs Monday to Sunday, a
-  week's reading names no event file, and every reading validates.
+- **AC-PER-01.** Given deployments from the middle of one month to the middle
+  of the next, every measure has a reading for each sprint from the first
+  deployment's sprint to the as-of date's, each sprint runs fourteen days from
+  the default start, a sprint's reading names no event file, and every reading
+  validates; given a configured start and length, the sprints follow them.
 - **AC-PR-01.** Given pull requests as the work items, a merged pull request
   started at the earlier of its opening and its first commit and was done at
   its merge; one closed without merging is never done; one outside the
@@ -298,18 +302,19 @@ to the first release to customers that contains it.
 
 ## Deployment frequency
 
-**Version 1.1.0, 2026-12-20.** The number of production deployments in the
-period, per week.
+**Version 2.0.0, 2026-12-20.** The number of production deployments in the
+period, per sprint.
 
 - **Count:** `deployment.succeeded` events in the period, divided by the
-  number of weeks of it the deployment record covers. The current month and
-  week are measured to the as-of date.
+  number of sprints of it the deployment record covers, a sprint being
+  `sprints.length_days` days (fourteen by default). The current month and
+  sprint are measured to the as-of date.
 - **Coverage:** the record covers a period from the first deployment it holds,
   or from the period's start if that is later, counted in whole days. The
   reading is made once the record covers the whole period or at least seven
   days of it. A covered period with no deployments reads 0.0, which is a
   finding; a period the record covers less of cannot be read, because a
-  missing record is not a quiet week.
+  missing record is not a quiet sprint.
 - **Periods:** as cycle time. **Minimum evidence:** the coverage above.
   **Maximum age:** 7 days.
 - **Evidence for:** S-method-05, one change in flight; S-method-06, the verdict
@@ -318,21 +323,23 @@ period, per week.
   if more of what is deployed fails.
 
 **By hand.** Count the production deployments in the period and divide by the
-number of days in it you have a record for, times seven. Do not read a period
+number of days in it you have a record for, times the days in a sprint. Do not read a period
 you have a record for less than seven days of, unless the record covers all of
 it.
 
 **Acceptance criteria.**
 
 - **AC-DF-01.** Given six deployments in the 30 days to the as-of date, and a
-  record starting before them, the reading is 1.4 deployments a week.
+  record starting before them, the reading is 2.8 deployments a sprint, and
+  1.4 when sprints are set to seven days.
 - **AC-DF-02.** Given a month inside the record with no deployments, the
   reading is 0.0 and readable; given a month the record covers seventeen days
   of, it is read over those seventeen days; given a month or window the record
   covers four days of, the status is `insufficient_evidence` with no value,
-  while a week it covers in full is read.
+  while a sprint it covers in full is read.
 
-**History.** 1.1.0, 2026-12-20: a period is read over the days the record
+**History.** 2.0.0, 2026-12-20: per sprint rather than per week. 1.1.0,
+2026-12-20: a period is read over the days the record
 covers once it covers seven, so a young repository has a reading. 1.0.0,
 2026-12-19: first definition.
 

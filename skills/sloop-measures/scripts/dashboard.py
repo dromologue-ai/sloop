@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -58,7 +59,8 @@ STAGES = [
     ("customer", "Customer", "releases to customers", lambda e: e["type"] == "customer.released"),
 ]
 LOOP_STEPS = ("scope", "scaffold", "specify", "build", "review", "release", "verdict")
-MONTHS_FOR_MONTHLY = 3
+HOURS_PER = {"hours": 1.0, "days": 24.0}
+TIME_UNITS = [("minutes", "min", 1 / 60), ("hours", "h", 1.0), ("days", "d", 24.0)]
 
 
 def esc(value: Any) -> str:
@@ -87,61 +89,125 @@ def load(folder: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     return document, events
 
 
-def grain(document: dict[str, Any]) -> str:
-    """Months once the record holds three of them, ISO weeks until then."""
-    months = {r["period"] for r in document["readings"] if len(r["period"]) == 7 and r["period"][4] == "-"}
-    return "month" if len(months) >= MONTHS_FOR_MONTHLY else "week"
+# --------------------------------------------------------------------------
+# Periods: every trend is by sprint, the span the readings name sprint-YYYY-MM-DD.
 
 
-def is_grain(period: str, unit: str) -> bool:
-    return ("-W" in period) if unit == "week" else (len(period) == 7 and period[4] == "-" and "-W" not in period)
+def is_sprint(period: str) -> bool:
+    return period.startswith("sprint-")
 
 
-def period_of(at: str, unit: str) -> str:
+def sprint_start(period: str) -> datetime:
+    return datetime.strptime(period[len("sprint-"):], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+
+
+def sprint_of(at: str, sprints: list[str]) -> str | None:
+    """The reported sprint an event falls in, or None before the first one."""
     moment = parse_time(at)
-    if unit == "month":
-        return at[:7]
-    year, week, _ = moment.isocalendar()
-    return f"{year}-W{week:02d}"
+    found = None
+    for period in sprints:
+        if sprint_start(period) <= moment:
+            found = period
+    if found is None:
+        return None
+    if len(sprints) > 1:
+        length = sprint_start(sprints[1]) - sprint_start(sprints[0])
+        if moment >= sprint_start(found) + length:
+            return None
+    return found
 
 
 def period_label(period: str) -> str:
+    if is_sprint(period):
+        return sprint_start(period).strftime("%-d %b")
     if len(period) == 10:
         return datetime.strptime(period, "%Y-%m-%d").strftime("%-d %b")
-    if "-W" in period:
-        year, week = period.split("-W")
-        monday = datetime.fromisocalendar(int(year), int(week), 1)
-        return monday.strftime("%-d %b")
     return datetime.strptime(period + "-01", "%Y-%m-%d").strftime("%b %Y")
+
+
+# --------------------------------------------------------------------------
+# Units and axes: times are shown in the unit that suits their size, and every
+# axis runs from zero to a round number just above the largest value drawn.
+
+
+def time_unit(hours: float | None) -> tuple[str, str, float]:
+    """Minutes below an hour, hours below two days, days above; hours when
+    there is nothing to go by."""
+    if hours is None:
+        return TIME_UNITS[1]
+    if hours < 1:
+        return TIME_UNITS[0]
+    if hours < 48:
+        return TIME_UNITS[1]
+    return TIME_UNITS[2]
+
+
+def duration(value: float | None, unit: str) -> str:
+    """A time reading in its own unit (hours or days), shown in the unit that suits it."""
+    if value is None:
+        return "–"
+    hours = value * HOURS_PER.get(unit, 1.0)
+    _, short, per = time_unit(hours)
+    shown = hours / per
+    return f"{shown:.0f} {short}" if shown >= 10 else f"{shown:.1f}".rstrip("0").rstrip(".") + f" {short}"
+
+
+def nice_top(value: float) -> float:
+    """The smallest round number at or above value: 1, 2, 3, 4, 5, 6 or 8 times
+    a power of ten, so the axis ends close above the data and its midpoint is
+    round too."""
+    if value <= 0:
+        return 1.0
+    power = 10 ** math.floor(math.log10(value))
+    for step in (1, 2, 3, 4, 5, 6, 8, 10):
+        if step * power >= value - 1e-12:
+            return round(step * power, 12)
+    return 10 * power
+
+
+def tick_label(value: float) -> str:
+    return "0" if value == 0 else (f"{value:,.0f}" if value == int(value) else f"{value:.3g}")
 
 
 # --------------------------------------------------------------------------
 # Charts. Each is inline SVG, drawn for a fixed box and scaled by the page.
 
-W, H = 320, 110
-PAD_L, PAD_R, PAD_T, PAD_B = 34, 8, 8, 20
+W, H = 320, 124
+PAD_L, PAD_R, PAD_T, PAD_B = 34, 8, 20, 20
 
 
-def line_chart(points: list[dict[str, Any]], label: str, p85: bool = False) -> str:
+def line_chart(points: list[dict[str, Any]], label: str, p85: bool = False, scale: float = 1.0,
+               axis: str = "", top: float | None = None, cap: float | None = None,
+               floor: float | None = None) -> str:
     """A value line with gaps where a period has no reading, an open marker
     on the baseline for each such period, and the evidence count as faint
-    bars, so a trend shows even while the value cannot be read."""
+    bars, so a trend shows even while the value cannot be read. Values are
+    multiplied by scale before drawing; the axis runs from zero to a round
+    top just above the readings, at least floor and no higher than cap, and
+    axis names its unit. An 85th percentile above the top is drawn along it."""
     if not points:
         return ""
-    values = [p["value"] for p in points if p["value"] is not None]
-    values += [p["p85"] for p in points if p85 and p.get("p85") is not None]
-    top = max(values) * 1.1 if values and max(values) > 0 else 1.0
+    values = [p["value"] * scale for p in points if p["value"] is not None]
+    if top is None:
+        top = nice_top(max(values) if values else 0)
+        if floor is not None:
+            top = max(top, floor)
+        if cap is not None:
+            top = min(top, cap)
     most = max((p["n"] for p in points), default=0) or 1
     step = (W - PAD_L - PAD_R) / max(len(points) - 1, 1)
     xs = [PAD_L + (i * step if len(points) > 1 else (W - PAD_L - PAD_R) / 2) for i in range(len(points))]
 
     def y(v: float) -> float:
-        return H - PAD_B - (H - PAD_T - PAD_B) * (v / top)
+        return H - PAD_B - (H - PAD_T - PAD_B) * (min(v * scale, top) / top)
 
     parts = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="{esc(label)}" class="chart">']
+    if axis:
+        parts.append(f'<text x="{PAD_L}" y="{PAD_T - 10}" class="axis">{esc(axis)}</text>')
     for tick in (0, top / 2, top):
-        parts.append(f'<line x1="{PAD_L}" x2="{W - PAD_R}" y1="{y(tick):.1f}" y2="{y(tick):.1f}" class="grid"/>')
-        parts.append(f'<text x="{PAD_L - 4}" y="{y(tick):.1f}" dy="0.32em" text-anchor="end">{esc(tick_label(tick))}</text>')
+        at = H - PAD_B - (H - PAD_T - PAD_B) * tick / top
+        parts.append(f'<line x1="{PAD_L}" x2="{W - PAD_R}" y1="{at:.1f}" y2="{at:.1f}" class="grid"/>')
+        parts.append(f'<text x="{PAD_L - 4}" y="{at:.1f}" dy="0.32em" text-anchor="end">{esc(tick_label(tick))}</text>')
     bar = max(2.0, min(14.0, step * 0.5))
     for x, p in zip(xs, points):
         h = (H - PAD_T - PAD_B) * 0.35 * (p["n"] / most)
@@ -170,11 +236,6 @@ def line_chart(points: list[dict[str, Any]], label: str, p85: bool = False) -> s
     return "".join(parts)
 
 
-def tick_label(value: float) -> str:
-    """An axis label with two significant figures, so small times do not all read 0."""
-    return "0" if value == 0 else f"{value:.2g}" if value < 10 else f"{value:,.0f}"
-
-
 def bar_chart(points: list[tuple[str, int]], label: str) -> str:
     """Counts by period, drawn narrower than a line chart so it fits a stage card."""
     return _bars(points, label)
@@ -183,12 +244,15 @@ def bar_chart(points: list[tuple[str, int]], label: str) -> str:
 def _bars(points: list[tuple[str, int]], label: str) -> str:
     if not points:
         return ""
-    top = max(c for _, c in points) or 1
+    top = nice_top(max(c for _, c in points))
     W = 200  # noqa: N806 - the narrower box of a stage card
     step = (W - PAD_L - PAD_R) / len(points)
     parts = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="{esc(label)}" class="chart">']
     parts.append(f'<line x1="{PAD_L}" x2="{W - PAD_R}" y1="{H - PAD_B}" y2="{H - PAD_B}" class="grid"/>')
-    parts.append(f'<text x="{PAD_L - 4}" y="{PAD_T}" dy="0.32em" text-anchor="end">{esc(fmt(top))}</text>')
+    for tick in (top / 2, top):
+        at = H - PAD_B - (H - PAD_T - PAD_B) * tick / top
+        parts.append(f'<line x1="{PAD_L}" x2="{W - PAD_R}" y1="{at:.1f}" y2="{at:.1f}" class="grid"/>')
+        parts.append(f'<text x="{PAD_L - 4}" y="{at:.1f}" dy="0.32em" text-anchor="end">{esc(tick_label(tick))}</text>')
     for i, (_, count) in enumerate(points):
         h = (H - PAD_T - PAD_B) * count / top
         parts.append(f'<rect x="{PAD_L + i * step + step * 0.15:.1f}" y="{H - PAD_B - h:.1f}" '
@@ -219,49 +283,74 @@ def as_text(caption: str, table_html: str) -> str:
 # The page
 
 
-def periods_for(document: dict[str, Any], unit: str) -> list[str]:
-    return sorted({r["period"] for r in document["readings"] if is_grain(r["period"], unit)})
+def periods_for(document: dict[str, Any]) -> list[str]:
+    return sorted({r["period"] for r in document["readings"] if is_sprint(r["period"])})
+
+
+def axis_for(definition: dict[str, Any], points: list[dict[str, Any]]) -> dict[str, Any]:
+    """How a measure's chart is scaled and labelled: times in the unit that
+    suits the largest value drawn, rates as a percentage no higher than 100."""
+    unit = definition["unit"]
+    if definition["measure_kind"] == "time":
+        hours = [p["value"] * HOURS_PER.get(unit, 1.0) for p in points if p["value"] is not None]
+        name, _, per = time_unit(max(hours) if hours else None)
+        return {"scale": HOURS_PER.get(unit, 1.0) / per, "axis": name, "cap": None, "floor": None}
+    if unit == "percent":
+        return {"scale": 1.0, "axis": "% of " + ("obligations" if definition["id"] == "obligations-discharged" else "deployments"),
+                "cap": 100.0, "floor": 10.0}
+    return {"scale": 1.0, "axis": unit, "cap": None, "floor": None}
+
+
+def shown(value: Any, definition: dict[str, Any]) -> str:
+    if definition["measure_kind"] == "time":
+        return duration(value, definition["unit"])
+    if value is None:
+        return "–"
+    return fmt(value) + ("%" if definition["unit"] == "percent" else "")
 
 
 def readings_of(document: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
     return {(r["measure"], r["period"]): r for r in document["readings"]}
 
 
-def measure_card(definition: dict[str, Any], readings: dict, periods: list[str], unit: str) -> str:
+def measure_card(definition: dict[str, Any], readings: dict, periods: list[str]) -> str:
     mid = definition["id"]
     r30 = readings.get((mid, "rolling-30d"), {})
     r90 = readings.get((mid, "rolling-90d"), {})
-    shown = definition["unit"].replace("deployments per week", "per week").replace("percent", "%")
-    out = [f'<article class="card" id="m-{esc(mid)}"><h4>{esc(definition["label"])}</h4>']
-    out.append(f'<p class="muted">{esc(definition["description"])}</p>')
-    if r30.get("status") == "ok":
-        out.append(f'<p class="value">{esc(fmt(r30["value"]))}<span class="unit"> {esc(shown)} · last 30 days · n {esc(r30["n"])}</span></p>')
-        if r90.get("status") == "ok":
-            change = round(r30["value"] - r90["value"], 2)
-            better = None if change == 0 else (change < 0) == (BETTER[mid] == "down")
-            cls = "flat" if better is None else ("good" if better else "bad")
-            sign = "+" if change > 0 else ("−" if change < 0 else "±")
-            out.append(f'<p class="{cls}">{sign}{esc(fmt(abs(change)))} against the 90-day reading of {esc(fmt(r90["value"]))}</p>')
-        else:
-            out.append('<p class="flat">No 90-day reading to compare</p>')
-    else:
-        status = r30.get("status", "no_source")
-        out.append(f'<p class="value">–</p><p class="warn">{esc(STATUS_WORDS.get(status, status))} in the last 30 days (n {esc(r30.get("n", 0))})</p>')
     rows = [readings.get((mid, p)) for p in periods]
     points = [{"period": p, "value": r["value"] if r and r["status"] == "ok" else None,
                "p85": (r.get("aggregates") or {}).get("p85") if r and r["status"] == "ok" else None,
                "n": r["n"] if r else 0, "status": r["status"] if r else "no_source"}
               for p, r in zip(periods, rows)]
+    out = [f'<article class="card" id="m-{esc(mid)}"><h4>{esc(definition["label"])}</h4>']
+    out.append(f'<p class="muted">{esc(definition["description"])}</p>')
+    rest = "" if definition["measure_kind"] == "time" or definition["unit"] == "percent" else " " + definition["unit"]
+    if r30.get("status") == "ok":
+        out.append(f'<p class="value">{esc(shown(r30["value"], definition))}<span class="unit">{esc(rest)} · last 30 days · n {esc(r30["n"])}</span></p>')
+        if r90.get("status") == "ok":
+            change = round(r30["value"] - r90["value"], 2)
+            better = None if change == 0 else (change < 0) == (BETTER[mid] == "down")
+            cls = "flat" if better is None else ("good" if better else "bad")
+            word = "unchanged from" if change == 0 else ("up from" if change > 0 else "down from")
+            out.append(f'<p class="{cls}">{word} {esc(shown(r90["value"], definition))} over 90 days</p>')
+        else:
+            out.append('<p class="flat">No 90-day reading to compare</p>')
+    else:
+        status = r30.get("status", "no_source")
+        out.append(f'<p class="value">–</p><p class="warn">{esc(STATUS_WORDS.get(status, status))} in the last 30 days (n {esc(r30.get("n", 0))})</p>')
     if all(p["status"] == "no_source" for p in points):
         out.append('<p class="muted">No source is set up for this measure here, so there is no trend to draw. '
                    'references/setup.md says which source it needs.</p>')
     else:
-        word = "week" if unit == "week" else "month"
-        out.append(line_chart(points, f"{definition['label']} by {word}", p85=definition["measure_kind"] == "time"))
-        out.append(as_text(f"{definition['label']} by {word}, as a table", table(
-            [word.capitalize(), "Reading", "85th percentile" if definition["measure_kind"] == "time" else "Of", "n", "Status"],
-            [[period_label(p["period"]), p["value"],
-              p["p85"] if definition["measure_kind"] == "time" else
+        scaled = axis_for(definition, points)
+        time = definition["measure_kind"] == "time"
+        out.append(line_chart(points, f"{definition['label']} by sprint, in {scaled['axis']}", p85=time,
+                              scale=scaled["scale"], axis=scaled["axis"] + (", median" if time else ""), cap=scaled["cap"],
+                              floor=scaled["floor"]))
+        out.append(as_text(f"{definition['label']} by sprint, as a table", table(
+            ["Sprint from", "Reading", "85th percentile" if time else "Of", "n", "Status"],
+            [[period_label(p["period"]), shown(p["value"], definition) if p["value"] is not None else None,
+              (shown(p["p85"], definition) if p["p85"] is not None else None) if time else
               (f'{r.get("numerator")} of {r.get("denominator")}' if r and r.get("denominator") is not None else None),
               p["n"], p["status"].replace("_", " ")] for p, r in zip(points, rows)])))
     against = READ_AGAINST.get(mid)
@@ -290,15 +379,14 @@ def loop_runs(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def render(document: dict[str, Any], events: list[dict[str, Any]], title: str = "") -> str:
-    unit = grain(document)
-    periods = periods_for(document, unit)
+    periods = periods_for(document)
     readings = readings_of(document)
     definitions = {d["id"]: d for d in document["definitions"]}
     as_of = document["as_of"]
     end = parse_time(document["generated_at"])
     recent = [e for e in events if end - timedelta(days=30) <= parse_time(e["at"]) < end]
     name = title or "Delivery measures"
-    word = "week" if unit == "week" else "month"
+    word = "sprint"
 
     def value30(mid: str) -> Any:
         r = readings.get((mid, "rolling-30d"))
@@ -322,8 +410,8 @@ p {{ margin: 0; }} .muted {{ color: var(--muted); font-size: 13px; }}
 .value {{ font-size: 28px; line-height: 1.1; }} .unit {{ font-size: 13px; color: var(--muted); }}
 .good {{ color: var(--good); font-size: 13px; }} .bad {{ color: var(--bad); font-size: 13px; }} .flat {{ color: var(--muted); font-size: 13px; }}
 .warn {{ color: var(--warn); font-size: 13px; }}
-svg.chart {{ width: 100%; max-width: 480px; height: auto; overflow: visible; }}
-svg text {{ fill: var(--muted); font-size: 10px; }} .grid line, line.grid {{ stroke: var(--line); }}
+svg.chart {{ width: 100%; max-width: 420px; height: auto; overflow: visible; }}
+svg text {{ fill: var(--muted); font-size: 10px; }} svg text.axis {{ font-size: 11px; }} .grid line, line.grid {{ stroke: var(--line); }}
 polyline.line {{ fill: none; stroke: var(--accent); stroke-width: 2; }}
 polyline.p85 {{ fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 3; }}
 circle.dot {{ fill: var(--accent); }} circle.gap {{ fill: var(--panel); stroke: var(--warn); stroke-width: 1.5; }}
@@ -335,11 +423,11 @@ details summary {{ cursor: pointer; color: var(--muted); font-size: 13px; }}
 </style></head><body><main>
 <header style="display:grid;gap:8px">
 <h1>{esc(name)}</h1>
-<p>Over the last 30 days a change took a median of <b>{esc(fmt(value30("change-lead-time")))}</b> hours from commit to production with its full CI passed,
-<b>{esc(fmt(value30("time-to-version")))}</b> hours to a released version and <b>{esc(fmt(value30("time-to-customer")))}</b> hours to customers,
-and <b>{esc(fmt(value30("change-failure-rate")))}</b>% of deployments needed remediation.</p>
+<p>Over the last 30 days a change took a median of <b>{esc(duration(value30("change-lead-time"), "hours"))}</b> from commit to production with its full CI passed,
+<b>{esc(duration(value30("time-to-version"), "hours"))}</b> to a released version and <b>{esc(duration(value30("time-to-customer"), "hours"))}</b> to customers,
+and <b>{esc(fmt(value30("change-failure-rate")))}%</b> of deployments needed remediation.</p>
 <p class="muted">Readings as of {esc(as_of)}, written by {esc(document["generator"]["name"])} {esc(document["generator"]["version"])}.
-Each trend is by {esc(word)}; a {esc(word)} without enough evidence shows an open marker on the baseline, never a zero, and the faint bars are the evidence behind each reading.
+Each trend is by sprint of two weeks, named by the day it starts; a sprint without enough evidence shows an open marker on the baseline, never a zero, and the faint bars are the evidence behind each reading.
 Each measure is compared with its own history, never with an industry tier.</p>
 </header>
 """]
@@ -347,10 +435,10 @@ Each measure is compared with its own history, never with an industry tier.</p>
     # Stages
     out.append('<section><h2>The stages a change passes through</h2>'
                f'<p class="muted">Events in the 30 days to the reading date, and each {esc(word)} of the record.</p><div class="stages">')
-    stage_periods = sorted({period_of(e["at"], unit) for e in events if e["type"] == "deployment.succeeded"})
+    stage_periods = periods
     for number, (key, label, noun, test) in enumerate(STAGES, start=1):
         count = len([e for e in recent if test(e)])
-        series = [(p, len([e for e in events if test(e) and period_of(e["at"], unit) == p])) for p in stage_periods]
+        series = [(p, len([e for e in events if test(e) and sprint_of(e["at"], periods) == p])) for p in stage_periods]
         has = any(test(e) for e in events)
         out.append(f'<article class="card"><span class="muted">{number} · {esc(label)}</span>')
         if has:
@@ -372,22 +460,27 @@ Each measure is compared with its own history, never with an industry tier.</p>
             (readings.get((mid, p)) or {}).get("value") if (readings.get((mid, p)) or {}).get("status") == "ok" else None
             for mid, _ in stops])
     out.append('<section class="card"><h3>Where a change waits</h3>'
-               '<p class="muted">Median hours from a commit to each stop point. The gaps between the three show where the queue sits; they are differences between medians, not exact sums.</p>')
-    now_row = [value30(mid) for mid, _ in stops]
+               '<p class="muted">Median time from a commit to each stop point. The gaps between the three show where the queue sits; '
+               'they are differences between medians, not exact sums. The three charts share one scale.</p>')
+    now_row = [duration(value30(mid), "hours") for mid, _ in stops]
     out.append(table(["", *[label for _, label in stops]], [["Last 30 days", *now_row]]))
+    drawn = [v for row in wait_rows for v in row[1:] if v is not None]
+    name, _, per = time_unit(max(drawn) if drawn else None)
+    top = nice_top(max(drawn) / per if drawn else 0)
     out.append('<div class="grid">')
     for (mid, label), i in zip(stops, range(3)):
         pts = [{"period": p, "value": wait_rows[j][i + 1], "n": (readings.get((mid, p)) or {}).get("n", 0),
                 "status": (readings.get((mid, p)) or {}).get("status", "no_source")} for j, p in enumerate(periods)]
-        out.append(f'<div><p class="muted">{esc(label)}, median hours by {esc(word)}</p>')
+        out.append(f'<div><p class="muted">{esc(label)}, median by sprint</p>')
         if all(pt["status"] == "no_source" for pt in pts):
             out.append('<p class="warn">No source set up for this stop point</p>')
         else:
-            out.append(line_chart(pts, f"{label}, median hours by {word}"))
+            out.append(line_chart(pts, f"{label}, median {name} by sprint", scale=1 / per, axis=name, top=top))
         out.append("</div>")
     out.append("</div>")
-    out.append(as_text(f"Median hours to each stop point by {word}, as a table",
-                       table([word.capitalize(), *[label for _, label in stops]], wait_rows)))
+    out.append(as_text("Median time to each stop point by sprint, as a table",
+                       table(["Sprint from", *[label for _, label in stops]],
+                             [[row[0], *(duration(v, "hours") if v is not None else None for v in row[1:])] for row in wait_rows])))
     out.append("</section>")
 
     # The measures
@@ -398,7 +491,7 @@ Each measure is compared with its own history, never with an industry tier.</p>
         out.append(f'<h3 style="margin-top:16px">{esc(dimension)}</h3><div class="grid">')
         for mid in ids:
             if mid in definitions:
-                out.append(measure_card(definitions[mid], readings, periods, unit))
+                out.append(measure_card(definitions[mid], readings, periods))
         out.append("</div>")
     out.append("</section>")
 
@@ -407,10 +500,13 @@ Each measure is compared with its own history, never with an industry tier.</p>
     out.append('<section class="card"><h3>S Loop runs, step by step</h3>'
                '<p class="muted">Each change\'s run as recorded in the repository: when each step last ended, the review\'s findings, every fix, and the hours from Scope to Release. Times are UTC.</p>')
     if runs:
-        out.append(line_chart([{"period": r["release"][:10] if r["release"] else "", "value": r["hours"],
-                                "n": r["fixes"], "status": "ok"} for r in runs if r["release"]][-20:],
-                              "Hours from Scope to Release for each run, with its fixes as bars")
-                   if any(r["release"] for r in runs) else "")
+        released = [r for r in runs if r["release"] and r["hours"] is not None][-20:]
+        if released:
+            name, _, per = time_unit(max(r["hours"] for r in released))
+            out.append(line_chart([{"period": r["release"][:10], "value": r["hours"], "n": r["fixes"], "status": "ok"}
+                                   for r in released],
+                                  f"{name.capitalize()} from Scope to Release for each run, with its fixes as bars",
+                                  scale=1 / per, axis=f"{name}, Scope to Release"))
         out.append('<div class="wrap">' + table(
             ["Change", "Scope", "Scaffold", "Specify", "Build", "Review", "Findings", "Fixes", "Release", "Verdict", "Scope to release, hours"],
             [[r["change"], *(r[s][5:16].replace("T", " ") if r[s] else None for s in LOOP_STEPS[:5]),

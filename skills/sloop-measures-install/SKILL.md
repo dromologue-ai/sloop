@@ -11,10 +11,10 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.2.0"
+  ontology-version: "1.3.0"
   skill-o: "1.2"
 ---
 
@@ -58,7 +58,8 @@ team's usual review.
    the plan found, such as `SHOP`), GitHub Issues (in this repository or
    another), or nowhere, in which case each pull request is the work item on
    GitHub. A repository on GitHub may well keep its stories in Jira. Ask which
-   CI checks, if any, encode the team's obligations. Do not ask about anything
+   CI checks, if any, encode the team's obligations, and the first day of one
+   of the team's sprints. Do not ask about anything
    the plan already shows.
 3. **Install.** Run the same command without `--plan`, adding any answers as
    flags: `--version-source tags --version-tag-pattern 'v*'`,
@@ -68,6 +69,7 @@ team's usual review.
    or `--work-items pull_requests`
    (with `--work-items-repository owner/name` if the issues live elsewhere),
    `--deployments recorded`, `--handover-glob`,
+   `--sprint-start 2026-01-05` (with `--sprint-days` if a sprint is not two weeks),
    `--checks none` or `--ci none`. Where a stop point is recorded, show the
    team the `measures.py record-release` step to add to that pipeline, from
    the measures skill's `references/workflow-example.yml`. Pass `--skills-dir` only
@@ -148,8 +150,8 @@ and refuses Jira with no project key.
 
 **AC-INST-09.** On a GitHub remote whose commits name no tracker's keys, with
 no tracker given, the installer reads each pull request as the work item; it
-writes published releases as a stop point's source and the named obligation
-checks into the configuration when given them.
+writes published releases as a stop point's source, the named obligation
+checks and the sprints' start into the configuration when given them.
 
 ## References
 

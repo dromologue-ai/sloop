@@ -1,6 +1,6 @@
 # Deployment frequency
 
-The number of production deployments in the period, per week. Dimension:
+The number of production deployments in the period, per sprint. Dimension:
 throughput. Read against: change failure rate.
 
 ## Why it matters
@@ -22,15 +22,16 @@ notices the drift until a quarter has passed with three releases in it.
 ## How it is measured
 
 **Count:** production deployments in the period, divided by the number of
-weeks of it the deployment record covers. The current month and week are
-measured to the as-of date. **Coverage:** the reading is made once the record
-covers the whole period or at least seven days of it, so a new repository has
-a reading in its second week. A covered period with no deployments reads 0.0,
-which is a finding. A period the record covers less of cannot be read, because
-a missing record is not a quiet week. **Maximum age:** 7 days.
+sprints of it the deployment record covers, a sprint being fourteen days unless
+the team sets its own. The current month and sprint are measured to the as-of
+date. **Coverage:** the reading is made once the record covers the whole period
+or at least seven days of it, so a new repository has a reading in its second
+week. A covered period with no deployments reads 0.0, which is a finding. A
+period the record covers less of cannot be read, because a missing record is
+not a quiet sprint. **Maximum age:** 7 days.
 
 By hand: count the production deployments in the period and divide by the
-number of days you have a record for, times seven. Do not read a period you
+number of days you have a record for, times the days in a sprint. Do not read a period you
 have a record for less than seven days of, unless the record covers all of it.
 
 It needs only the deployment record.

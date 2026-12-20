@@ -32,9 +32,28 @@ several repositories reads each repository's store in turn.
 
 ## The grain of a trend
 
-Every trend is drawn by calendar month once the record holds three months, and
-by ISO week until then, so a young repository has a trend from its second week.
-The whole page uses one grain, and says which.
+Every trend is drawn by sprint: the readings named `sprint-YYYY-MM-DD`, two
+weeks each unless the repository's configuration sets `sprints` otherwise (see
+[definitions.md](definitions.md), under cycle time's periods). A sprint is
+labelled on the axis by the day it starts. The whole page uses the one grain,
+and says so.
+
+## Units and axes
+
+- **Times** are shown in the unit that suits their size: minutes below an hour,
+  hours below two days, days above. A chart picks its unit from the largest
+  value it draws, and names it above the axis; a card's figure and each row of
+  its table pick theirs one by one, and carry it beside the number.
+- **Rates** are percentages; their axis runs to at least 10 and never past
+  100.
+- **Deployment frequency** is deployments per sprint.
+- **Every axis** starts at zero and ends at the first round number at or above
+  the largest reading drawn: 1, 2, 3, 4, 5, 6 or 8 times a power of ten, so its
+  midpoint is round too. It is marked at zero, the middle and the top. A time's
+  85th percentile does not stretch the axis: where it runs higher it is drawn
+  along the top, and the table gives it in full.
+- **The three stop points** of where a change waits share one unit and one
+  scale, so their charts can be compared by eye.
 
 ## The items
 
@@ -51,9 +70,9 @@ readable", says which source each item needs.
 | Production | Deployments in the 30 days | count per period | `deployment.succeeded` |
 | Version | Versions released in the 30 days | count per period | `version.released` |
 | Customer | Releases to customers in the 30 days | count per period | `customer.released` |
-| Where a change waits | The rolling 30-day median hours to production, to a version and to customers | each stop point's median per period | readings of change lead time, time to version, time to customer |
+| Where a change waits | The rolling 30-day median time to production, to a version and to customers | each stop point's median per period | readings of change lead time, time to version, time to customer |
 | Each of the ten measures | The rolling 30-day reading, its n, and its difference from the rolling 90-day reading, coloured by whether the move is better or worse for that measure | the reading per period, the 85th percentile for times, and the evidence (n) behind each period | readings |
-| S Loop runs | Each change's run: when each step last ended, the review's findings, the number of fixes, the hours from Scope to Release | hours from Scope to Release per run, with its fixes | `loop.step` events |
+| S Loop runs | Each change's run: when each step last ended, the review's findings, the number of fixes, the hours from Scope to Release | time from Scope to Release per run, with its fixes | `loop.step` events |
 | Sources | Each source, its adapter, its status and when it last answered | none | `sources` |
 | Data quality | The counts that say how far a reading can be trusted | none | `quality` |
 
@@ -70,7 +89,8 @@ discharged, where it is higher.
    shows no value. On a trend it is an open marker on the baseline, and its n
    is still drawn, so the reader sees the evidence growing.
 2. **Every figure is the file's.** A measure's value, aggregates and n are
-   shown as the measures file holds them, rounded by nothing. The only figures
+   the measures file's own; a time is only converted to the unit that suits it
+   and shown to the precision that unit needs. The only figures
    the dashboard works out are the stage counts, the runs and the gaps between
    stop points, and the page says which they are.
 3. **Compared with its own history only.** A reading is set against the same
@@ -91,8 +111,10 @@ discharged, where it is higher.
   of the ten measures, the five stages, where a change waits, the runs, the
   sources and the data quality, and it loads no script, style sheet, font or
   image from anywhere.
-- **AC-DASH-02.** Given fewer than three months in the record, every trend is
-  by ISO week; given three or more, by month.
+- **AC-DASH-02.** Every trend is by sprint, however long the record. A time
+  of a quarter of an hour is shown in minutes and one of three days in days,
+  each chart naming its unit above its axis; an axis tops at the first round
+  number at or above the largest reading drawn, and a rate's never above 100.
 - **AC-DASH-03.** Given a period with insufficient evidence, its value is
   drawn as an open marker and never as a zero, and its n is still shown; given
   a measure with no source, the card says "No source set up" and draws no

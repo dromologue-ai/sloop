@@ -703,13 +703,16 @@ class StopPoints(unittest.TestCase):
 
 
 class DeploymentFrequency(unittest.TestCase):
-    def test_per_week_over_a_covered_period(self):
+    def test_per_sprint_over_a_covered_period(self):
         # SPEC: AC-DF-01
         events = [deploy("v0", "2026-10-01T00:00:00Z")]
         events += [deploy(f"v{i}", f"2026-12-{i:02d}T00:00:00Z") for i in range(1, 7)]
         readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
         r = reading(readings, "deployment-frequency", "rolling-30d")
-        self.assertEqual((r["status"], r["n"], r["value"]), ("ok", 6, 1.4))
+        self.assertEqual((r["status"], r["n"], r["value"]), ("ok", 6, 2.8))
+        config = m.merge(m.DEFAULT_CONFIG, {"sprints": {"start": "2026-01-05", "length_days": 7}})
+        readings, _ = m.compute(as_map(events), config, OK_SOURCES[:1], AS_OF)
+        self.assertEqual(reading(readings, "deployment-frequency", "rolling-30d")["value"], 1.4)
 
     def test_quiet_month_reads_zero_and_a_period_is_read_over_the_days_the_record_covers(self):
         # SPEC: AC-DF-02
@@ -718,7 +721,7 @@ class DeploymentFrequency(unittest.TestCase):
         november = reading(readings, "deployment-frequency", "2026-11")
         self.assertEqual((november["status"], november["value"]), ("ok", 0.0))
         october = reading(readings, "deployment-frequency", "2026-10")  # 17 days covered, one deployment
-        self.assertEqual((october["status"], october["value"]), ("ok", round(1 / (17 / 7), 2)))
+        self.assertEqual((october["status"], october["value"]), ("ok", round(1 / (17 / 14), 2)))
         self.assertEqual(reading(readings, "deployment-frequency", "rolling-90d")["status"], "ok")
 
         young = [deploy("v1", "2026-12-12T00:00:00Z"), deploy("v2", "2026-12-14T00:00:00Z")]
@@ -726,8 +729,8 @@ class DeploymentFrequency(unittest.TestCase):
         for period in ("rolling-30d", "2026-12"):  # four days covered
             r = reading(readings, "deployment-frequency", period)
             self.assertEqual((r["status"], r["value"]), ("insufficient_evidence", None))
-        week = reading(readings, "deployment-frequency", "2026-W51")  # covered in full to the as-of date
-        self.assertEqual(week["status"], "ok")
+        sprint = reading(readings, "deployment-frequency", "sprint-2026-12-14")  # covered in full to the as-of date
+        self.assertEqual(sprint["status"], "ok")
 
 
 class ReworkRate(unittest.TestCase):
@@ -944,22 +947,43 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class WeeklyReadings(unittest.TestCase):
-    def test_every_measure_is_read_for_each_iso_week_of_the_record(self):
+class SprintReadings(unittest.TestCase):
+    def test_every_measure_is_read_for_each_sprint_of_the_record(self):
         # SPEC: AC-PER-01
-        events = [deploy(f"v{i}", f"2026-11-{i:02d}T09:00:00Z") for i in range(20, 31)]
+        events = [deploy(f"v{i}", f"2026-11-{i:02d}T09:00:00Z") for i in range(10, 31)]
         events += [deploy(f"w{i}", f"2026-12-{i:02d}T09:00:00Z") for i in range(1, 16)]
         readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
-        weeks = sorted({r["period"] for r in readings if "-W" in r["period"]})
-        self.assertEqual(weeks, ["2026-W47", "2026-W48", "2026-W49", "2026-W50", "2026-W51"])
+        sprints = sorted({r["period"] for r in readings if r["period"].startswith("sprint-")})
+        self.assertEqual(sprints, ["sprint-2026-11-02", "sprint-2026-11-16", "sprint-2026-11-30", "sprint-2026-12-14"])
         for definition in m.DEFINITIONS:
-            self.assertEqual(len([r for r in readings if r["measure"] == definition["id"] and "-W" in r["period"]]), 5)
-        w48 = reading(readings, "deployment-frequency", "2026-W48")  # Monday 23 to Sunday 29 November
-        self.assertEqual((w48["status"], w48["n"], w48["value"]), ("ok", 7, 7.0))
-        self.assertNotIn("evidence", w48)
+            self.assertEqual(len([r for r in readings if r["measure"] == definition["id"] and r["period"].startswith("sprint-")]), 4)
+        s = reading(readings, "deployment-frequency", "sprint-2026-11-16")  # Monday 16 to Sunday 29 November
+        self.assertEqual((s["status"], s["n"], s["value"]), ("ok", 14, 14.0))
+        self.assertNotIn("evidence", s)
         schema = m.load_schema()
         for r in readings:
             self.assertEqual(m.validate(r, {"$ref": "#/$defs/reading"}, schema), [])
+
+    def test_sprints_follow_the_configured_start_and_length(self):
+        # SPEC: AC-PER-01
+        events = [deploy(f"v{i}", f"2026-12-{i:02d}T09:00:00Z") for i in range(1, 16)]
+        config = m.merge(m.DEFAULT_CONFIG, {"sprints": {"start": "2026-12-03", "length_days": 7}})
+        readings, _ = m.compute(as_map(events), config, OK_SOURCES[:1], AS_OF)
+        sprints = sorted({r["period"] for r in readings if r["period"].startswith("sprint-")})
+        self.assertEqual(sprints, ["sprint-2026-11-26", "sprint-2026-12-03", "sprint-2026-12-10"])
+
+    def test_init_sets_the_sprints(self):
+        # SPEC: AC-PER-01
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = m.main(["--root", str(repo.path), "init", "--sprint-start", "2026-01-07", "--sprint-days", "21"])
+            config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual(code, 0)
+            self.assertEqual(config["sprints"], {"start": "2026-01-07", "length_days": 21})
+            with redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit):
+                m.main(["--root", str(repo.path), "init", "--force", "--sprint-start", "7 January"])
 
 
 class FailedChecksAsFailures(unittest.TestCase):
@@ -1083,7 +1107,7 @@ class ObligationsFromChecks(unittest.TestCase):
         events = as_map(m.obligations_from_outcomes(deployment, names, outcomes))
         events.update(as_map([deploy("v1", "2026-12-01T12:00:00Z")]))
         readings, _ = m.compute(events, m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
-        r = reading(readings, "obligations-discharged", "2026-W49")
+        r = reading(readings, "obligations-discharged", "sprint-2026-11-30")
         self.assertEqual((r["numerator"], r["denominator"]), (2, 4))
 
     def test_obligation_checks_need_a_check_source(self):
@@ -1102,10 +1126,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import dashboard as dash  # noqa: E402
 
 
-def dashboard_document(months: list[str], weeks: list[str]) -> dict:
+def dashboard_document(months: list[str], sprints: list[str]) -> dict:
     readings = []
     for definition in m.DEFINITIONS:
-        for period in ["rolling-30d", "rolling-90d", *months, *weeks]:
+        for period in ["rolling-30d", "rolling-90d", *months, *sprints]:
             r = {"measure": definition["id"], "definition_version": definition["version"], "period": period,
                  "value": 2.0, "n": 6, "status": "ok"}
             if definition["measure_kind"] == "time":
@@ -1129,7 +1153,7 @@ class Dashboard(unittest.TestCase):
 
     def test_every_item_is_drawn_and_nothing_is_loaded_from_elsewhere(self):
         # SPEC: AC-DASH-01
-        page = dash.render(dashboard_document(["2026-12"], ["2026-W49", "2026-W50", "2026-W51"]), self.EVENTS)
+        page = dash.render(dashboard_document(["2026-12"], ["sprint-2026-11-16", "sprint-2026-11-30", "sprint-2026-12-14"]), self.EVENTS)
         for definition in m.DEFINITIONS:
             self.assertIn(f'id="m-{definition["id"]}"', page)
         for heading in ("Stories", "Development", "Production", "Version", "Customer", "Where a change waits",
@@ -1138,19 +1162,40 @@ class Dashboard(unittest.TestCase):
         for outside in ("<script", "<link", "@import", "src=", "url("):
             self.assertNotIn(outside, page)
 
-    def test_weeks_until_the_record_holds_three_months(self):
+    def test_trends_are_by_sprint_with_units_and_axes_that_suit_the_values(self):
         # SPEC: AC-DASH-02
-        young = dash.render(dashboard_document(["2026-11", "2026-12"], ["2026-W50", "2026-W51"]), self.EVENTS)
-        self.assertIn("Cycle time by week", young)
-        old = dash.render(dashboard_document(["2026-10", "2026-11", "2026-12"], ["2026-W50", "2026-W51"]), self.EVENTS)
-        self.assertIn("Cycle time by month", old)
-        self.assertNotIn("Cycle time by week", old)
+        document = dashboard_document(["2026-10", "2026-11", "2026-12"], ["sprint-2026-11-30", "sprint-2026-12-14"])
+        for r in document["readings"]:
+            if r["measure"] == "change-lead-time":  # a quarter of an hour: shown in minutes
+                r.update(value=0.25, aggregates={"median": 0.25, "p85": 0.5})
+            if r["measure"] == "cycle-time":  # three days
+                r.update(value=3.0, aggregates={"median": 3.0, "p85": 3.5})
+            if r["measure"] == "change-failure-rate":
+                r.update(value=90.0)
+        page = dash.render(document, self.EVENTS)
+        self.assertIn("Cycle time by sprint", page)
+        self.assertNotIn("by month", page)
+        self.assertNotIn("by week", page)
+        lead = page[page.index('id="m-change-lead-time"'):page.index('id="m-time-to-version"')]
+        self.assertIn(">15 min<", lead)
+        self.assertIn('class="axis">minutes, median</text>', lead)
+        self.assertIn(">20</text>", lead)  # the readings are 15 minutes, so the axis tops at 20
+        cycle = page[page.index('id="m-cycle-time"'):page.index('id="m-change-lead-time"')]
+        self.assertIn(">3 d<", cycle)
+        self.assertIn('class="axis">days, median</text>', cycle)
+        self.assertIn(">3</text>", cycle)  # readings of 3 days make an axis of 3, the 85th percentile drawn along its top
+        cfr = page[page.index('id="m-change-failure-rate"'):page.index('id="m-rework-rate"')]
+        self.assertIn('class="axis">% of deployments</text>', cfr)
+        self.assertIn(">100</text>", cfr)  # 90% rounds up to 100, never past it
+        self.assertEqual([dash.nice_top(v) for v in (0.3, 7, 12, 2.4, 0, 34)], [0.3, 8, 20, 3, 1.0, 40])
+        self.assertEqual(dash.sprint_of("2026-12-20T00:00:00Z", ["sprint-2026-11-30", "sprint-2026-12-14"]), "sprint-2026-12-14")
+        self.assertIsNone(dash.sprint_of("2026-11-20T00:00:00Z", ["sprint-2026-11-30", "sprint-2026-12-14"]))
 
     def test_too_little_evidence_is_an_open_marker_and_no_source_draws_no_trend(self):
         # SPEC: AC-DASH-03
-        document = dashboard_document([], ["2026-W50", "2026-W51"])
+        document = dashboard_document([], ["sprint-2026-11-30", "sprint-2026-12-14"])
         for r in document["readings"]:
-            if r["measure"] == "rework-rate" and r["period"] == "2026-W50":
+            if r["measure"] == "rework-rate" and r["period"] == "sprint-2026-11-30":
                 r.update(value=None, n=2, status="insufficient_evidence")
             if r["measure"] == "obligations-discharged":
                 r.update(value=None, n=0, status="no_source")
@@ -1165,15 +1210,15 @@ class Dashboard(unittest.TestCase):
 
     def test_every_chart_has_a_label_and_a_table(self):
         # SPEC: AC-DASH-04
-        page = dash.render(dashboard_document([], ["2026-W50", "2026-W51"]), self.EVENTS)
+        page = dash.render(dashboard_document([], ["sprint-2026-11-30", "sprint-2026-12-14"]), self.EVENTS)
         charts = page.count("<svg ")
         self.assertEqual(charts, page.count('role="img" aria-label="'))
         # One table each, except that the three stop points share one and the runs chart sits beside the runs table.
         self.assertEqual(page.count("<details>"), charts - 3)
-        self.assertIn("Median hours to each stop point by week, as a table", page)
+        self.assertIn("Median time to each stop point by sprint, as a table", page)
 
     def test_markup_in_a_record_is_shown_as_text(self):
         # SPEC: AC-DASH-05
-        page = dash.render(dashboard_document([], ["2026-W51"]), self.EVENTS)
+        page = dash.render(dashboard_document([], ["sprint-2026-12-14"]), self.EVENTS)
         self.assertNotIn("<b>042</b>", page)
         self.assertIn("&lt;b&gt;042&lt;/b&gt;", page)

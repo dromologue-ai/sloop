@@ -92,7 +92,7 @@
       "properties": {
         "measure": { "type": "string" },
         "definition_version": { "$ref": "#/$defs/semver" },
-        "period": { "type": "string", "pattern": "^([0-9]{4}-[0-9]{2}|[0-9]{4}-W[0-9]{2}|rolling-[0-9]+d)$" },
+        "period": { "type": "string", "pattern": "^([0-9]{4}-[0-9]{2}|sprint-[0-9]{4}-[0-9]{2}-[0-9]{2}|rolling-[0-9]+d)$" },
         "value": { "type": ["number", "null"] },
         "aggregates": {
           "type": "object",
