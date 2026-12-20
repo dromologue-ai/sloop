@@ -1782,3 +1782,57 @@ class ToDateReadings(unittest.TestCase):
         text = m.turtle({"as_of": "2026-12-20", "readings": readings})
         self.assertIn("sloop:toDateValue", text)
         self.assertIn('sloop:coveredFrom "2026-12-17"^^xsd:date', text)
+
+
+class EveryCommit(unittest.TestCase):
+    """The measures are updated after every commit, with no credentials."""
+
+    def test_the_light_collection_keeps_the_outside_sources_as_the_full_one_left_them(self):
+        # SPEC: AC-COMMIT-01
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            for day in range(1, 4):
+                repo.commit(f"PAY-{day} change", f"2026-12-{day:02d}T10:00:00Z")
+                repo.tag(f"v{day}", f"2026-12-{day:02d}T12:00:00Z")
+            repo.config(work_items={"source": "jira", "project_keys": ["PAY"]},
+                        checks={"source": "github", "repository": "o/r"})
+            item = started("PAY-1", "2026-11-30T09:00:00Z")
+            m.write_events(repo.path, {item["id"]: item})
+            prior = [{"id": "work_items", "adapter": "jira-cloud", "status": "ok",
+                      "last_sync": "2026-12-15T02:17:00Z", "cursor": "2026-12-15T02:17:00Z"},
+                     {"id": "checks", "adapter": "github", "status": "ok", "last_sync": "2026-12-15T02:17:00Z"}]
+            (repo.path / "measures" / "measures.json").write_text(json.dumps({"sources": prior}), encoding="utf-8")
+            saved = {k: os.environ.pop(k) for k in ("JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "GITHUB_TOKEN")
+                     if k in os.environ}
+            os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+            try:
+                light = m.collect(repo.path, on_commit=True)
+                full = m.collect(repo.path)
+            finally:
+                os.environ.pop("SLOOP_MEASURES_NOW", None)
+                os.environ.update(saved)
+        sources = {s["id"]: s for s in light["document"]["sources"]}
+        self.assertEqual(sources["work_items"], prior[0])
+        self.assertEqual(sources["checks"], prior[1])
+        self.assertEqual(sources["deployments"]["status"], "ok")
+        self.assertIn(item["id"], light["events"])
+        self.assertEqual(reading(light["document"]["readings"], "deployment-frequency", "rolling-30d")["n"], 3)
+        self.assertFalse(any(r["status"] == "source_failed" for r in light["document"]["readings"]))
+        full_sources = {s["id"]: s["status"] for s in full["document"]["sources"]}
+        self.assertEqual(full_sources["work_items"], "not_configured")
+
+    def test_the_job_runs_on_every_push_and_every_skill_updates_after_each_commit(self):
+        # SPEC: AC-COMMIT-02
+        skills = Path(m.__file__).resolve().parents[2]
+        job = (skills / "sloop-measures" / "references" / "workflow-example.yml").read_text(encoding="utf-8")
+        self.assertIn("  push:\n    branches-ignore: [measures]", job)
+        self.assertIn("  schedule:", job)
+        for name in ("sloop-method", "sloop-scope", "sloop-scaffold", "sloop-specify", "sloop-ship",
+                     "sloop-practices", "sloop-measures"):
+            text = (skills / name / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn("collect --on-commit", " ".join(text.split()), name)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            with self.assertRaises(SystemExit):
+                m.main(["collect", "--help"])
+        self.assertIn("--on-commit", out.getvalue())

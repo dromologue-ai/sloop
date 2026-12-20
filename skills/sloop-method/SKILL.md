@@ -11,7 +11,7 @@ description: >
   this one governs all four, and the course for all seven is in PLAN.md here.
 license: CC-BY-4.0
 metadata:
-  version: "2.5.1"
+  version: "2.6.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.5.0"
@@ -90,6 +90,19 @@ gives `--at` and `--reason` and is marked as backfilled, so nobody reads a
 remembered time as a live one. And a step recorded wrongly is withdrawn with
 `record-step --withdraw <event id> --reason <reason>` and recorded again;
 nobody edits the store by hand.
+
+**Every commit updates the measures.** Straight after any commit a step makes,
+the agent runs the light collection, so every measure has a value to date at
+any point in a sprint rather than only after the nightly job:
+
+```text
+python3 <skills>/sloop-measures/scripts/measures.py collect --on-commit
+```
+
+It reads the repository's own records, asks no outside service and needs no
+credentials; the work tracker's and the check results' last state is kept as
+the full collection left it. Like every measurement it never blocks the work:
+if it fails, the agent says so and carries on.
 
 ## The loop
 

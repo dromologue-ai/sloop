@@ -49,7 +49,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.10.0"
+GENERATOR_VERSION = "0.11.0"
 SCHEMA_VERSION = "1.8.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
@@ -1825,14 +1825,34 @@ def source_block(
 REBUILT = ("tags", "handovers", "derived")
 
 
+def carried_releases(stage: str, events: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The releases a full collection read from the code host, as kept in the
+    store, for a collection that asks no outside service."""
+    return [{"ref": e["ref"], "at": parse_time(e["at"]), "sha": e.get("sha", "")}
+            for e in events.values() if e["type"] == STAGE_EVENTS[stage] and e["source"] == "github"]
+
+
+def carried_state(previous: dict[str, dict[str, Any]], state: dict[str, Any]) -> dict[str, Any]:
+    """A source's state as the last full collection left it, or this one's
+    when there is none."""
+    return previous.get(state["id"], state)
+
+
 def collect(
     root: Path,
     http: Http | None = None,
     store: Path | None = None,
     checks_http: Http | None = None,
     history: str = "HEAD",
+    on_commit: bool = False,
 ) -> dict[str, Any]:
     """Read every source, rebuild the events and return the measures document.
+
+    `on_commit` is the light collection run after every commit: it reads the
+    repository's own records (git, tags, handovers and recorded events) and
+    asks no outside service, so it needs no credentials. The work tracker,
+    the check results and releases published on the code host keep the
+    events and the state the last full collection left.
 
     `root` is the repository whose history is read; `store` is the checkout
     holding the shared measures files, normally a temporary worktree of the
@@ -1892,7 +1912,11 @@ def collect(
         state = {"id": f"{stage}_releases", "adapter": settings["source"], "status": "ok",
                  "last_sync": fmt_time(as_of)}
         try:
-            releases = stage_releases(root, stage, settings, view, known, checks_http)
+            if on_commit and settings["source"] == "releases":
+                releases = carried_releases(stage, view)
+                state = carried_state(previous_sources, state)
+            else:
+                releases = stage_releases(root, stage, settings, view, known, checks_http)
         except SourceError as error:
             state.update(status=error.status, detail=error.detail)
             releases = []
@@ -1920,7 +1944,10 @@ def collect(
         events.setdefault(event["id"], event)
 
     tracker = config["work_items"]["source"]
-    if tracker in ("jira", "github", "pull_requests"):
+    if on_commit and tracker in ("jira", "github", "pull_requests"):
+        if "work_items" in previous_sources:
+            sources.append(previous_sources["work_items"])
+    elif tracker in ("jira", "github", "pull_requests"):
         state = {"id": "work_items",
                  "adapter": {"jira": "jira-cloud", "github": "github-issues"}.get(tracker, "github-pulls"),
                  "status": "ok", "last_sync": fmt_time(as_of)}
@@ -1953,7 +1980,11 @@ def collect(
         sources.append({"id": "obligations", "adapter": "checks", "status": "not_configured",
                         "last_sync": fmt_time(as_of), "detail": "obligations are read from checks, and checks.source is none"})
         obligation_checks = []
-    if config["checks"]["source"] == "github":
+    if on_commit and config["checks"]["source"] == "github":
+        for kept in ("checks", "obligations"):
+            if kept in previous_sources and (kept == "checks" or obligation_checks):
+                sources.append(previous_sources[kept])
+    elif config["checks"]["source"] == "github":
         state = {"id": "checks", "adapter": "github", "status": "ok", "last_sync": fmt_time(as_of)}
         try:
             if checks_http:
@@ -2887,6 +2918,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p_collect = commands.add_parser("collect", help="read every source and update the shared measures")
     p_collect.add_argument("--dry-run", action="store_true", help="print the readings without saving")
+    p_collect.add_argument("--on-commit", action="store_true",
+                           help="the light collection after a commit: read the repository's own records only, "
+                                "and keep the tracker's and the checks' last state; needs no credentials")
 
     p_status = commands.add_parser("status", help="report the shared measures file in plain language")
     p_status.add_argument("--json", action="store_true")
@@ -2982,7 +3016,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "collect":
         def run(store: Store) -> str:
             # The worktree is the remote branch, sharing this repository's history and tags.
-            result = collect(store.path, history=store.history())
+            result = collect(store.path, history=store.history(), on_commit=args.on_commit)
             document = result["document"]
             if args.dry_run:
                 return json.dumps(

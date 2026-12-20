@@ -14,7 +14,7 @@ description: >
   change. The loop as a whole is in the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.6.1"
+  version: "2.7.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.5.0"
@@ -79,7 +79,7 @@ is real (below), and `verdict` when the hypothesis is settled. Record each
 step as it ends; one recorded later gives `--at` and `--reason` and is marked
 as backfilled, and one recorded wrongly is withdrawn with `--withdraw` and
 recorded again, never edited. A run whose fixes are not recorded reads as
-cleaner than it was.
+cleaner than it was. After every commit Ship makes, the build and every fix included, update the measures with `measures.py collect --on-commit`, so every measure has a value to date through the sprint; it needs no credentials and never blocks the step.
 
 **A release is real before it is recorded.** Record `release` only after
 seeing two things: the merge commit on the default branch, and the published

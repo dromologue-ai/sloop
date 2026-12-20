@@ -11,7 +11,7 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.6.1"
+  version: "1.6.2"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.5.0"
@@ -122,7 +122,7 @@ network that cannot reach GitHub.
 | `<skills dir>/sloop-measures/` | the measures skill and its script |
 | `measures/config.json` | where deployments, work items and check results are read from |
 | `.gitignore` | one line, `.env`, so local credentials stay out of commits |
-| `.github/workflows/measures.yml` | the nightly collection, on GitHub only |
+| `.github/workflows/measures.yml` | the collection on every push and every night, on GitHub only |
 
 The measures file itself, `measures/measures.json`, and the dashboard page,
 `measures/dashboard.html`, are written by the first nightly run on the
