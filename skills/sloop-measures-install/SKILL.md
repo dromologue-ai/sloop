@@ -11,7 +11,7 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.3.1"
+  version: "1.4.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.3.0"
@@ -58,9 +58,14 @@ team's usual review.
    the plan found, such as `SHOP`), GitHub Issues (in this repository or
    another), or nowhere, in which case each pull request is the work item on
    GitHub. A repository on GitHub may well keep its stories in Jira. Ask which
-   CI checks, if any, encode the team's obligations, and the first day of one
-   of the team's sprints. Do not ask about anything
+   CI checks, if any, encode the team's obligations. Do not ask about anything
    the plan already shows.
+
+   Always ask about sprints, because the dashboard draws every trend by
+   sprint and the repository cannot say when the team's sprints run: the date
+   of the first day of one sprint, past or future, and the cadence, how many
+   weeks each sprint lasts. A team that does not work in sprints picks a date
+   to count from and two weeks.
 3. **Install.** Run the same command without `--plan`, adding any answers as
    flags: `--version-source tags --version-tag-pattern 'v*'`,
    `--customer-source recorded` or `--customer-source releases`,
@@ -69,7 +74,8 @@ team's usual review.
    or `--work-items pull_requests`
    (with `--work-items-repository owner/name` if the issues live elsewhere),
    `--deployments recorded`, `--handover-glob`,
-   `--sprint-start 2026-01-05` (with `--sprint-days` if a sprint is not two weeks),
+   `--sprint-start 2026-01-05 --sprint-weeks 2` (or `--sprint-days` where a
+   sprint is not whole weeks),
    `--checks none` or `--ci none`. Where a stop point is recorded, show the
    team the `measures.py record-release` step to add to that pipeline, from
    the measures skill's `references/workflow-example.yml`. Pass `--skills-dir` only
@@ -152,6 +158,12 @@ and refuses Jira with no project key.
 no tracker given, the installer reads each pull request as the work item; it
 writes published releases as a stop point's source, the named obligation
 checks and the sprints' start into the configuration when given them.
+
+**AC-INST-10.** Given no sprint start, the plan asks for the first day of a
+sprint and the cadence in weeks; given `--sprint-start` and `--sprint-weeks`,
+the configuration holds that start and that many weeks in days, and a start
+that is not a date, or a length given twice, is refused before anything is
+written.
 
 ## References
 

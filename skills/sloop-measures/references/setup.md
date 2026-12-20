@@ -296,7 +296,9 @@ a Monday, unless the configuration says otherwise. Set the team's own:
 ```
 
 `start` is the first day of any one sprint, past or future; the rest follow
-from it. Deployment frequency is read per sprint of that length.
+from it. Deployment frequency is read per sprint of that length. The installer asks
+for both, the first day of a sprint and the cadence in weeks, and writes them
+here; `measures.py init --sprint-start --sprint-days` does the same.
 
 ## Making every measure readable
 
