@@ -207,10 +207,13 @@ class EveryMeasureReadable(unittest.TestCase):
                 repo.tag(f"v1.{day}.0", f"2026-12-{day:02d}T12:00:00Z")
             code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none",
                                "--customer-source", "releases", "--customer-tag-pattern", "v*",
-                               "--obligation-check", "policy", "--obligation-check", "licences")
+                               "--obligation-check", "policy", "--obligation-check", "licences",
+                               "--sprint-start", "2026-01-05")
             self.assertEqual(code, 0, output)
             config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(config["work_items"]["source"], "pull_requests")
         self.assertEqual(config["stages"]["customer"]["source"], "releases")
         self.assertEqual(config["obligations"], {"source": "checks", "names": ["policy", "licences"]})
+        self.assertEqual(config["sprints"], {"start": "2026-01-05", "length_days": 14})
+        self.assertIn("Sprints: 14 days, one starting 2026-01-05", output)
         self.assertIn("each pull request is the work item", output)

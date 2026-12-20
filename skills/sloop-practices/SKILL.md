@@ -12,10 +12,10 @@ description: >
   whole is in the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.2.2"
+  version: "2.2.3"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.2.0"
+  ontology-version: "1.3.0"
   skill-o: "1.2"
 ---
 

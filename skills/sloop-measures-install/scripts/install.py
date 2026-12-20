@@ -265,6 +265,8 @@ def install(args: argparse.Namespace) -> list[str]:
                            if args.obligation_check else
                            "read from the release handovers; name the CI check that encodes each obligation "
                            "with --obligation-check where there are none"),
+        "Sprints: " + (f"{args.sprint_days or 14} days" + (f", one starting {args.sprint_start}" if args.sprint_start else
+                       ", counted from 2024-01-01; pass --sprint-start with the first day of one of your sprints")),
     ]
     stages = {}
     for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
@@ -315,6 +317,10 @@ def install(args: argparse.Namespace) -> list[str]:
         init += ["--work-items-repository", args.work_items_repository]
     for name in args.obligation_check:
         init += ["--obligation-check", name]
+    if args.sprint_start:
+        init += ["--sprint-start", args.sprint_start]
+    if args.sprint_days:
+        init += ["--sprint-days", str(args.sprint_days)]
     for stage, (source, pattern_for) in stages.items():
         init += [f"--{stage}-source", source]
         if pattern_for:
@@ -372,6 +378,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument(f"--{stage}-source", choices=["none", "tags", "releases", "recorded", "handovers"], default="",
                             help=f"how the record shows that {meaning} (default: not set up)")
         parser.add_argument(f"--{stage}-tag-pattern", default="", help=f"the tags that mark that {meaning}")
+    parser.add_argument("--sprint-start", default="", help="the first day of any one sprint, YYYY-MM-DD")
+    parser.add_argument("--sprint-days", type=int, default=0, help="days in a sprint (default 14)")
     parser.add_argument("--obligation-check", action="append", default=[],
                         help="a CI check that encodes one selected obligation; repeat for more")
     parser.add_argument("--ci", choices=["none", "github"], default="", help="write the nightly job for this CI")

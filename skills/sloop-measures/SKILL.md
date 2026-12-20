@@ -18,10 +18,10 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.7.1"
+  version: "2.8.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.2.0"
+  ontology-version: "1.3.0"
   skill-o: "1.2"
 ---
 
@@ -41,7 +41,7 @@ which this skill reads as a deployment, is in
 | Time to version | hours from commit to a released version | git and a version signal: tags, published releases, the build pipeline or handovers |
 | Change lead time | hours from commit to production with full CI passed | git and deployments; check results where known |
 | Time to customer | hours from commit to a release to customers | git and a customer release signal: tags, published releases, the release pipeline or handovers |
-| Deployment frequency | production deployments per week | deployments |
+| Deployment frequency | production deployments per sprint | deployments |
 | Change failure rate | share of deployments that failed | deployments; reverts and hotfixes from git, releases shipped with a failed check, incidents, or recorded failures |
 | Rework rate | share of deployments that were unplanned | deployments and git |
 | Failed deployment recovery time | hours from a failed deployment to its recovery | deployments and failures |
@@ -112,8 +112,9 @@ they were read under, the state of each source and the quality of the data;
 and `measures/events/`, the dated events behind every reading, one file a
 month, including each S Loop step recorded with `record-step`, so a run can
 be read back step by step with its fixes. Every measure is read for each
-calendar month, each ISO week and the rolling 30 and 90 days, so a young
-repository has a weekly trend before it has a monthly one. `measures.py
+calendar month, each sprint of two weeks (set by `sprints` in the
+configuration) and the rolling 30 and 90 days, so a young repository has a
+trend from its second sprint. `measures.py
 dashboard` draws all of it as one self-contained page, to the specification in
 [`references/dashboard.md`](references/dashboard.md). Optionally, a generated
 Confluence page for readers who do not read repositories.

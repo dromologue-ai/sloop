@@ -285,6 +285,19 @@ A team not using the S Loop records the same at each release with
 --outstanding OB-03`, or leaves the measure reading "no source", which affects
 nothing else.
 
+## Sprints
+
+Every measure is read for each sprint as well as each month, and the dashboard
+draws every trend by sprint. A sprint is fourteen days counted from 2024-01-01,
+a Monday, unless the configuration says otherwise. Set the team's own:
+
+```json
+"sprints": {"start": "2026-01-05", "length_days": 14}
+```
+
+`start` is the first day of any one sprint, past or future; the rest follow
+from it. Deployment frequency is read per sprint of that length.
+
 ## Making every measure readable
 
 A measure reads "no source" until the record it is computed from is set up,
@@ -303,7 +316,7 @@ item of the dashboard show a trend, set up each of these:
 
 Then run `collect --dry-run` and read the `sources` block: every source should
 say `ok`. A reading that says `insufficient_evidence` is not a set-up fault; it
-fills in as the record grows, and the dashboard's weekly trend shows it
+fills in as the record grows, and the dashboard's trend by sprint shows it
 growing. Recovery time in particular reads only once three failures have been
 recovered in a period, which a healthy repository may take a long time to
 reach.

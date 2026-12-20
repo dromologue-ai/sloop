@@ -34,8 +34,8 @@
     rdfs:label "The S Loop" ;
     skos:definition "The records a run of the S Loop keeps, the loop's own steps, skills, moves and working practices, and the measures that read the loop across many changes. Measures describe a team's system and never its people." ;
     owl:imports <https://dromologue.ai/ns/archetypes> ;
-    owl:versionInfo "1.2.0" ;
-    owl:versionIRI <https://dromologue.ai/ns/sloop/1.2.0> ;
+    owl:versionInfo "1.3.0" ;
+    owl:versionIRI <https://dromologue.ai/ns/sloop/1.3.0> ;
     dcterms:license <https://creativecommons.org/licenses/by/4.0/> ;
     dcterms:creator "dromologue.ai" ;
     sh:entailment <http://www.w3.org/ns/entailment/RDFS> .
@@ -450,7 +450,7 @@ sloop:ofMeasure a owl:ObjectProperty ; rdfs:label "of measure" ;
     rdfs:domain sloop:Reading ; rdfs:range sloop:Measure .
 
 sloop:period a owl:DatatypeProperty ; rdfs:label "period" ;
-    skos:definition "A calendar month, YYYY-MM, an ISO week, YYYY-Www, or a rolling window to the as-of date, rolling-Nd." ;
+    skos:definition "A calendar month, YYYY-MM, a sprint named by its first day, sprint-YYYY-MM-DD, or a rolling window to the as-of date, rolling-Nd." ;
     rdfs:domain sloop:Reading ; rdfs:range xsd:string .
 
 sloop:readUnder a owl:DatatypeProperty ; rdfs:label "read under" ;
@@ -579,8 +579,8 @@ sloop:TimeToCustomer a sloop:Measure ; arc:typeName "measure" ;
 
 sloop:DeploymentFrequency a sloop:Measure ; arc:typeName "measure" ;
     rdfs:label "Deployment frequency" ;
-    sloop:measureId "deployment-frequency" ; sloop:definitionVersion "1.1.0" ;
-    sloop:measureKind sloop:Count ; sloop:dimension sloop:Throughput ; sloop:unit "deployments per week" ;
+    sloop:measureId "deployment-frequency" ; sloop:definitionVersion "2.0.0" ;
+    sloop:measureKind sloop:Count ; sloop:dimension sloop:Throughput ; sloop:unit "deployments per sprint" ;
     sloop:minimumEvidence 1 ; sloop:maximumAgeSeconds 604800 ;
     sloop:countsOver sloop:DeploymentSucceeded ;
     sloop:evidenceFor sloop:S-method-05 , sloop:S-method-06 ;

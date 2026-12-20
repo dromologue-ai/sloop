@@ -99,8 +99,9 @@ published on the code host, recorded by a step in the build or release
 pipeline, or written in the release handover, and the installer asks which.
 The gaps between the three show where a change waits.
 
-Every measure is read for each calendar month, each ISO week and the rolling 30
-and 90 days, so a repository has a trend from its second week.
+Every measure is read for each calendar month, each sprint of two weeks (its
+start and length set in the configuration) and the rolling 30 and 90 days, so a
+repository has a trend from its second sprint.
 `measures.py dashboard` draws them as one self-contained page with a trend for
 every item: the five stages, where a change waits, the ten measures and the
 S Loop runs. It needs no server, so the nightly job can keep it or publish it,
@@ -210,7 +211,7 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 2.7.1. Each release is tagged here, and each skill's version is
+This is S Loop 2.8.0. Each release is tagged here, and each skill's version is
 in its front matter.
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 Every pull request needs the maintainer's approval before it merges.
