@@ -677,6 +677,15 @@ compares a team with its own history and never prints a tier.
   different branches, or one claim held by two open runs, `validate` fails and
   names what clashes. The store is never edited by hand, so a clash is read
   from the files exactly as they stand.
+- **AC-COMMIT-01.** Given a work tracker and check results on GitHub as
+  sources and no credentials, `collect --on-commit` reads the deployments from
+  the repository, keeps the tracker's events and the tracker's and the checks'
+  source states exactly as the last full collection left them, and marks no
+  source as failed; a full collection with no credentials says the tracker is
+  not configured.
+- **AC-COMMIT-02.** The example job collects on every push except to the
+  store's own branch, as well as nightly, and every S Loop skill that commits
+  says to run `measures.py collect --on-commit` after each commit.
 - **AC-TRACK-01.** Given a Jira source and `work_items.browse_url` set, the
   measures file carries `tracker.source` as `jira` and `tracker.browse_url`
   exactly as configured, beside `sources`.

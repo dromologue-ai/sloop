@@ -18,7 +18,7 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.12.0"
+  version: "2.13.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.5.0"
@@ -312,9 +312,22 @@ the secrets are kept, are in [`references/setup.md`](references/setup.md).
 
 ## When the measures are updated
 
-Every update goes to the one shared file on the remote. A scheduled job
-collects nightly and pushes only when a reading or a source's state has
-changed. A step after each production
+Every update goes to the one shared file on the remote, and the measures are
+updated with every commit, so each measure has a value to date at any point in
+the sprint. Every S Loop skill that commits runs the light collection straight
+after the commit:
+
+```text
+python3 <skills>/sloop-measures/scripts/measures.py collect --on-commit
+```
+
+It reads the repository's own records (git, tags, handovers and recorded
+events), asks no outside service and needs no credentials, so it runs on any
+machine; the work tracker, the check results and releases published on the
+code host keep what the last full collection read. It never blocks the work:
+if it fails, say so and carry on. The scheduled job runs the full collection
+on every push and every night, and pushes only when a reading or a source's
+state has changed. A step after each production
 deployment records it the moment it finishes, where the repository records
 deployments that way. Ship's release handover becomes a deployment event when
 it carries its release line. And "take the measures" collects on demand and
@@ -322,7 +335,7 @@ shows the result with `--dry-run`, pushing to the shared file only when the
 person asks. Every update is a commit starting `measures:`, and the scheduled
 job and the deployment step share one concurrency group so they never race.
 
-*Tier note:* Lean, the status check and the nightly job are enough, and a
+*Tier note:* Lean, the status check and the scheduled job are enough, and a
 reading is taken into Scope only when it moves. Guided, the definitions are
 read through with the team before the first reading is shown, and every reading
 is walked through at the period's close.

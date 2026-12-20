@@ -1,5 +1,12 @@
-# The nightly measures job for GitHub Actions. Copy to .github/workflows/measures.yml
-# in the repository being measured, and set MEASURES_SCRIPT to where the skill sits.
+# The measures job for GitHub Actions: it runs on every push and every night.
+# Copy to .github/workflows/measures.yml in the repository being measured, and set
+# MEASURES_SCRIPT to where the skill sits.
+#
+# Every push updates the readings, so each measure has a value to date through the
+# sprint rather than only the morning after. A push to the store's own branch is
+# left out, and the job's pushes are made with its GITHUB_TOKEN, which starts no
+# workflow, so the job never sets itself off. Pushes close together queue in one
+# concurrency group, and only the latest waiting run is kept.
 #
 # The script fetches the store's branch (measures, unless the configuration names
 # another), updates the one shared measures file in a temporary worktree, and
@@ -21,6 +28,9 @@
 name: measures
 
 on:
+  push:
+    branches-ignore: [measures] # the store's branch; name another if store.branch does
+    paths-ignore: ["measures/**"] # a store kept on the default branch
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:

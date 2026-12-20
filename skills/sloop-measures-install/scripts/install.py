@@ -346,8 +346,8 @@ def install(args: argparse.Namespace) -> list[str]:
         plan.append("Tag families found: " + ", ".join(f"{k} ({n})" for k, n in found["tag_families"].items())
                     + ". Say which marks a version, production and customer release.")
     plan += [
-        f"Nightly job: {WORKFLOW}" if ci == "github" else
-        "Nightly job: none written; run `measures.py collect` nightly from your scheduler",
+        f"Measures job (every push and nightly): {WORKFLOW}" if ci == "github" else
+        "Measures job: none written; run `measures.py collect` on every push and nightly from your CI",
     ]
     if not found["remote"]:
         plan.append("No remote named origin: the measures live on the remote, so add one before the first collection.")

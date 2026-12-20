@@ -12,7 +12,7 @@ description: >
   whole is in the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.2.5"
+  version: "2.3.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.5.0"
@@ -109,6 +109,12 @@ cannot be undone. How familiar the system is to whoever builds it. And the tier.
 practice on. Standard reads the signals. Lean reads the signals too, and may
 reduce the conversation to a playback and the approaches to one line, but never
 turns off a practice a signal switched on.
+
+**Some disciplines are not selected.** Recording each step as it ends, and
+updating the measures after every commit with `measures.py collect
+--on-commit` so that every measure has a value to date through the sprint, are
+part of every step of every change, whatever the selection says (see
+[`../sloop-method/SKILL.md`](../sloop-method/SKILL.md)).
 
 ## Practices
 

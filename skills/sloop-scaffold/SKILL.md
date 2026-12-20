@@ -13,7 +13,7 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.4.1"
+  version: "2.5.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.5.0"
@@ -78,7 +78,7 @@ fixed.
 the repository the change is made in, never kept only in a chat or a document
 elsewhere. Once every selected check has been seen red, record the step with
 `measures.py record-step --change <id> --step scaffold` as it ends, not afterwards from memory; a step recorded later gives `--at` and `--reason` and is marked as backfilled, and a wrong one is withdrawn with `--withdraw`, never edited (see
-[`../sloop-method/SKILL.md`](../sloop-method/SKILL.md)).
+[`../sloop-method/SKILL.md`](../sloop-method/SKILL.md)). After every commit the step makes, update the measures with `measures.py collect --on-commit`, so every measure has a value to date through the sprint; it needs no credentials and never blocks the step.
 
 ## Principles
 

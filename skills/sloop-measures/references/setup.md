@@ -473,12 +473,20 @@ In an agent session the Atlassian Rovo MCP server, signed in with OAuth, is the
 easier way to explore Jira and explain a reading. The figures still come only
 from the script.
 
-## The scheduled job
+## The scheduled job and every commit
 
-[workflow-example.yml](workflow-example.yml) runs `collect` nightly with the
-full history, in one concurrency group so two runs never race, and writes the
+[workflow-example.yml](workflow-example.yml) runs `collect` on every push and
+every night with the full history, leaving out pushes to the store's own
+branch, in one concurrency group so two runs never race, and writes the
 status to the job summary. The deployment step, where used, joins the same
 group.
+
+Between those runs, every S Loop skill that commits runs
+`measures.py collect --on-commit` straight after the commit. It reads git,
+tags, handovers and recorded events only, and keeps the work tracker's, the
+check results' and the code host's releases as the last full collection left
+them, so it needs no secrets and a developer's machine never marks a source as
+failed. It pushes only when a reading changed, as every collection does.
 
 ## The Confluence page
 

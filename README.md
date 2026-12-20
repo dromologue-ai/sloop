@@ -131,7 +131,8 @@ your agent reads skills, open the repository you want measured, and ask the
 agent to "set up the delivery measures for this repository". It reads the
 repository first (release tags, handovers, deployment workflows, CI and the
 work item keys in commits), asks only what it could not find, copies the
-measures skill in, writes `measures/config.json` and a nightly job, and shows
+measures skill in, writes `measures/config.json` and a job that collects on
+every push and every night, and shows
 the first readings. Without an agent, run the installer directly from a clone
 of this repository:
 
@@ -142,7 +143,7 @@ python3 skills/sloop-measures-install/scripts/install.py --target path/to/repo
 
 The first command changes nothing and says what the second will do. Neither
 commits or pushes: review and merge the files it writes as you would any
-change. Once merged, the nightly job keeps one shared measures file,
+change. Once merged, the measures job keeps one shared measures file,
 `measures/measures.json`, in the repository it measures, on a branch of its own
 (`measures`, so a protected default branch never refuses it), and every person,
 agent, job and dashboard reads and updates that copy. The steps of each run are
@@ -150,7 +151,9 @@ recorded as they end: the `scope` step claims the change's numbers so two runs
 in parallel cannot take the same ones, a step recorded late is marked as a
 backfill, and a wrong one is withdrawn, never edited. Every artefact of a run, and each step of it as it ends,
 fixes included, is kept in the repository the change is made in, so the loop
-and its measures work the same in any repository.
+and its measures work the same in any repository. Every skill that commits
+updates the measures straight after the commit (`measures.py collect
+--on-commit`), so each measure has a value to date at any point in a sprint.
 
 No adapter assumes the others' platform. Stories can be read from Jira Cloud
 or GitHub Issues, chosen apart from where the code is hosted, so a GitHub
@@ -232,7 +235,7 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 2.14.0. Each release is tagged here, and each skill's version is
+This is S Loop 2.15.0. Each release is tagged here, and each skill's version is
 in its front matter. A merge to main that raises the version on this line is
 published as a release by the `release` workflow, with the merge's message as
 its notes.

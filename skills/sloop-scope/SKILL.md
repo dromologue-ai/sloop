@@ -13,7 +13,7 @@ description: >
   the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.4.1"
+  version: "2.5.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.5.0"
@@ -76,7 +76,7 @@ both take "the next number", and one of them renumbers everything it wrote.
 the repository the change is made in, never kept only in a chat or a document
 elsewhere. The `scope` step recorded with the claims marks the start of the
 run; record it again, with the same claims, if the Scope artefact changes them
-(see [`../sloop-method/SKILL.md`](../sloop-method/SKILL.md)).
+(see [`../sloop-method/SKILL.md`](../sloop-method/SKILL.md)). After every commit the step makes, update the measures with `measures.py collect --on-commit`, so every measure has a value to date through the sprint; it needs no credentials and never blocks the step.
 
 ## Principles
 
