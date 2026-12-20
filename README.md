@@ -210,7 +210,7 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 2.7.0. Each release is tagged here, and each skill's version is
+This is S Loop 2.7.1. Each release is tagged here, and each skill's version is
 in its front matter.
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 Every pull request needs the maintainer's approval before it merges.

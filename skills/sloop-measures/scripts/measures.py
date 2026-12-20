@@ -41,7 +41,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.6.0"
+GENERATOR_VERSION = "0.6.1"
 SCHEMA_VERSION = "1.4.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
@@ -1689,7 +1689,8 @@ def collect(
             releases = []
         staged, _ = link_deployments(root, releases, projects)
         for release in staged:
-            event = stage_event(stage, release, settings["source"])
+            # An event names where it was read from: published releases are read from the code host.
+            event = stage_event(stage, release, "github" if settings["source"] == "releases" else settings["source"])
             prior = events.get(event["id"])
             if prior and prior["source"] == "recorded":
                 event["links"] = sorted(set(event["links"]) | set(prior.get("links", [])))

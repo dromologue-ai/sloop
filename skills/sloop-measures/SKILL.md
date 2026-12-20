@@ -18,7 +18,7 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.7.0"
+  version: "2.7.1"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.2.0"
