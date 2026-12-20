@@ -37,6 +37,10 @@ ARCHIVE = "https://codeload.github.com/{repo}/tar.gz/{ref}"
 LEFT_OUT = {"tests", "__pycache__"}
 KEY = re.compile(r"\b([A-Z][A-Z0-9]{1,9})-[0-9]+\b")
 WORKFLOW = Path(".github") / "workflows" / "measures.yml"
+BROWSE_URL = re.compile(r"^https://[^\s]*\{(key|number)\}[^\s]*$")
+TICKET_QUESTION = ("Where does a person open a ticket? Give the address with {key} where the ticket key goes, "
+                   "for example https://yourteam.atlassian.net/browse/{key}. Leave it blank to keep tickets "
+                   "as plain keys.")
 
 
 class Refusal(Exception):
@@ -243,6 +247,35 @@ def sprint_line(args: argparse.Namespace) -> str:
             "lasts, and pass --sprint-start and --sprint-weeks; until then the dashboard counts two-week "
             "sprints from 2024-01-01")
 
+def ticket_line(root: Path, tracker: str, args: argparse.Namespace) -> str:
+    """The plan's line on ticket links: the address set, the one derived for a
+    GitHub source, or, for any other tracker, the question to ask the team."""
+    if args.browse_url:
+        if not BROWSE_URL.match(args.browse_url) or len(re.findall(r"\{(?:key|number)\}", args.browse_url)) != 1:
+            raise Refusal("work_items.browse_url (--browse-url) must start with https://, hold no spaces and "
+                          "carry exactly one placeholder, {key} or {number}.")
+    if tracker == "none":
+        return ""
+    if tracker in ("github", "pull_requests"):
+        if args.browse_url:
+            return f"Ticket links: {args.browse_url}, as given"
+        repository = args.work_items_repository
+        if not repository:
+            match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$",
+                              quiet(root, "remote", "get-url", "origin").strip())
+            repository = match.group(1) if match else ""
+        kind = "issues" if tracker == "github" else "pull"
+        if not repository:
+            return (f"Ticket links: derived at each collection as <server>/<owner>/<name>/{kind}/{{number}}; "
+                    "pass --browse-url to use another address")
+        return (f"Ticket links: https://github.com/{repository}/{kind}/{{number}}, derived from the repository "
+                "(GITHUB_SERVER_URL replaces https://github.com on GitHub Enterprise); pass --browse-url to "
+                "use another address")
+    if args.browse_url:
+        return f"Ticket links: {args.browse_url}"
+    return f"Ticket links: not set, so tickets stay plain keys. Ask the team: {TICKET_QUESTION} Pass the answer as --browse-url"
+
+
 def install(args: argparse.Namespace) -> list[str]:
     root = repo_root(args.target)
     if sys.version_info < (3, 10):
@@ -280,6 +313,7 @@ def install(args: argparse.Namespace) -> list[str]:
             + (f" (commits mention {found['github_issue_references']} GitHub issue or pull request "
                "numbers: pass --work-items github to read GitHub Issues)"
                if found["github_issue_references"] >= 3 else "")),
+        ticket_line(root, tracker, args),
         f"Check results: {checks}",
         "Obligations: " + (f"the CI checks {', '.join(args.obligation_check)}, one obligation each"
                            if args.obligation_check else
@@ -320,6 +354,7 @@ def install(args: argparse.Namespace) -> list[str]:
     if found["deployment_workflows"] and deployments != "recorded":
         plan.append("Deployment workflows found: " + ", ".join(found["deployment_workflows"])
                     + ". Tags stay the source; switch to recorded deployments with --deployments recorded.")
+    plan = [line for line in plan if line]
     if args.plan:
         return ["Plan, nothing changed:"] + ["  " + line for line in plan]
 
@@ -343,6 +378,8 @@ def install(args: argparse.Namespace) -> list[str]:
         init += ["--jira-project", key]
     if args.work_items_repository:
         init += ["--work-items-repository", args.work_items_repository]
+    if args.browse_url and tracker != "none":
+        init += ["--browse-url", args.browse_url]
     for name in args.obligation_check:
         init += ["--obligation-check", name]
     if args.sprint_start:
@@ -404,6 +441,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jira-project", action="append", default=[], help="a Jira project key; repeat for more")
     parser.add_argument("--work-items-repository", default="",
                         help="owner/name of the GitHub repository holding the issues, if not this one")
+    parser.add_argument("--browse-url", default="",
+                        help="where a person opens a ticket, with {key} or {number} where the key goes"
+                             " (default: derived for GitHub sources, plain keys otherwise)")
     parser.add_argument("--checks", choices=["none", "github"], default="")
     for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
         parser.add_argument(f"--{stage}-source", choices=["none", "tags", "releases", "recorded", "handovers"], default="",

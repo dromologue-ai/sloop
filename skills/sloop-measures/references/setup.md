@@ -218,6 +218,25 @@ key in each commit or squash-merge title. The status report gives the share of
 deployments with no key; a high share means the cycle time is being read from
 a minority of the work.
 
+## Where a ticket is opened
+
+`work_items.browse_url` is the address at which a person opens a ticket, with
+one placeholder: `{key}` for the whole key, such as `PAY-12`, or `{number}` for
+the digits after its last hyphen, such as `12`. For example
+`https://yourteam.atlassian.net/browse/{key}`, or `init --browse-url` with the
+same value. It must start with `https://` and carry exactly one placeholder;
+`validate` reports any other value as a configuration error naming the setting,
+and `collect` leaves it out. Each collection writes it into the measures file
+as `tracker.browse_url`, beside `tracker.source`, so a dashboard or any other
+reader can turn a key into a link without a configuration of its own. For
+GitHub Issues and pull requests it is derived from the repository when not set
+(`/issues/{number}` or `/pull/{number}`, on `GITHUB_SERVER_URL` where that is
+set); for any other tracker there is no default, and it is never taken from the
+collector's environment. This setting is the only place a tracker's address is
+kept in the repository, so an internal address reaches a committed, possibly
+public, file only when the team put it there on purpose. Leave it empty to keep
+tickets as plain keys.
+
 ## Work items: Jira Cloud
 
 The adapter uses the enhanced search endpoint, `/rest/api/3/search/jql`, with
@@ -459,3 +478,6 @@ The files hold keys, timestamps and counts. No summary, title, description,
 name, email address or assignee is read into an event, and the schema refuses
 any event that carries a field outside its list. Issue titles often name
 clients; keeping them out is what lets the measures sit in an open repository.
+Events never hold an address either: the one address in the measures file is
+`tracker.browse_url`, and only as the team set it or as derived from a GitHub
+repository.

@@ -607,6 +607,23 @@ compares a team with its own history and never prints a tier.
   different branches, or one claim held by two open runs, `validate` fails and
   names what clashes. The store is never edited by hand, so a clash is read
   from the files exactly as they stand.
+- **AC-TRACK-01.** Given a Jira source and `work_items.browse_url` set, the
+  measures file carries `tracker.source` as `jira` and `tracker.browse_url`
+  exactly as configured, beside `sources`.
+- **AC-TRACK-02.** Given a Jira source and no `browse_url`, the file carries
+  `tracker.source` and no `browse_url`, even when `JIRA_BASE_URL` is set.
+- **AC-TRACK-03.** Given GitHub Issues or pull requests and no setting, the
+  derived address names the repository and ends `/issues/{number}` or
+  `/pull/{number}`, on `GITHUB_SERVER_URL` where that is set; a setting wins
+  over the derived address.
+- **AC-TRACK-04.** A `browse_url` without `https://`, or without exactly one
+  `{key}` or `{number}`, fails configuration validation with a message naming
+  `work_items.browse_url`, and is never written to the measures file.
+- **AC-TRACK-05.** Given no work item source, the file has no `tracker`.
+- **AC-TRACK-06.** `validate` accepts a 1.5.0 file and 1.6.0 files with and
+  without `tracker`, and rejects a malformed `browse_url`.
+- **AC-TRACK-07.** No event written by any work item adapter holds an
+  address.
 - **AC-STORE-01.** Collecting in a clone with a remote updates the measures
   files on the remote's default branch, and leaves the clone's working tree and
   its list of worktrees as they were.

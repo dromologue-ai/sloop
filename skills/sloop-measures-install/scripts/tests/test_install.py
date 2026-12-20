@@ -241,9 +241,37 @@ class SprintCadence(unittest.TestCase):
         self.assertIn("Sprints: 3 weeks each, one starting 2026-01-07", output)
 
 
+class TicketLinks(unittest.TestCase):
+    def test_the_ticket_address_is_asked_only_where_it_cannot_be_derived(self):
+        # SPEC: AC-INST-11
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            repo.commit("SHOP-1 start", "2026-12-01T08:00:00Z")
+            repo.tag("v1.0.0", "2026-12-01T12:00:00Z")
+            base = ("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none")
+            code, output = cli(*base, "--plan", "--work-items", "jira", "--jira-project", "SHOP")
+            self.assertEqual(code, 0, output)
+            self.assertIn("Where does a person open a ticket?", output)
+            for tracker, path in (("github", "issues"), ("pull_requests", "pull")):
+                code, output = cli(*base, "--plan", "--work-items", tracker)
+                self.assertNotIn("Where does a person open a ticket?", output)
+                self.assertIn(f"https://github.com/example/shop/{path}/{{number}}", output)
+            code, output = cli(*base, "--plan", "--work-items", "none")
+            self.assertNotIn("Ticket links", output)
+            code, output = cli(*base, "--plan", "--work-items", "jira", "--jira-project", "SHOP",
+                               "--browse-url", "https://shop.example/browse/")
+            self.assertEqual(code, 1)
+            self.assertIn("work_items.browse_url", output)
+            url = "https://shop.atlassian.net/browse/{key}"
+            code, output = cli(*base, "--work-items", "jira", "--jira-project", "SHOP", "--browse-url", url)
+            self.assertEqual(code, 0, output)
+            config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual(config["work_items"]["browse_url"], url)
+
+
 class StoreBranch(unittest.TestCase):
     def test_the_store_goes_on_a_branch_of_its_own_unless_the_team_says_otherwise(self):
-        # SPEC: AC-INST-11
+        # SPEC: AC-INST-12
         with tempfile.TemporaryDirectory() as tmp:
             repo = Repo(Path(tmp))
             repo.commit("Add step 1", "2026-12-01T08:00:00Z")

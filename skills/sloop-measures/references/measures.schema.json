@@ -21,6 +21,16 @@
       }
     },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/source" } },
+    "tracker": {
+      "description": "Since 1.6.0. Where the work tracker's tickets are opened, so a reader can turn a key into a link. A missing block means no address is known.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": { "type": "string" },
+        "browse_url": { "type": "string", "pattern": "^https://[^\\s]*\\{(key|number)\\}[^\\s]*$" }
+      }
+    },
     "definitions": { "type": "array", "items": { "$ref": "#/$defs/definition" } },
     "readings": { "type": "array", "items": { "$ref": "#/$defs/reading" } },
     "quality": {

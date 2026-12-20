@@ -49,8 +49,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.8.0"
-SCHEMA_VERSION = "1.6.0"
+GENERATOR_VERSION = "0.9.0"
+SCHEMA_VERSION = "1.7.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
     "https://raw.githubusercontent.com/dromologue-ai/sloop/main/"
@@ -273,6 +273,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "started_labels": ["in progress"],
         "exclude_issue_types": ["Epic"],
         "lookback_days": 365,
+        # Where a person opens a ticket: an address with {key} (the whole key,
+        # PAY-12) or {number} (the digits after its last hyphen, 12) in it.
+        # Empty means no address is known, except for GitHub sources, whose
+        # address is derived from the repository.
+        "browse_url": "",
     },
     "failures": {
         "sources": ["reverts", "hotfixes", "failed_checks", "recorded"],
@@ -308,6 +313,8 @@ HANDOVER_PATTERN = re.compile(r"<!--\s*sloop-release:\s*(\{.*?\})\s*-->", re.S)
 OBLIGATIONS_PATTERN = re.compile(r"<!--\s*sloop-obligations:\s*(\{.*?\})\s*-->", re.S)
 REF_PATTERN = re.compile(r"^[A-Za-z0-9._/:@+-]+$")
 STAGES = ("version", "customer")
+BROWSE_PLACEHOLDER = re.compile(r"\{(key|number)\}")
+BROWSE_URL_PATTERN = re.compile(r"^https://[^\s]*\{(key|number)\}[^\s]*$")
 STAGE_EVENTS = {"version": "version.released", "customer": "customer.released"}
 
 # The steps of one S Loop run, recorded as the run goes so the whole run, its
@@ -1170,6 +1177,54 @@ def github_repository(root: Path, configured: str, setting: str = "checks.reposi
     return match.group(1)
 
 
+def browse_url_problem(value: Any) -> str:
+    """Why a ticket address pattern cannot be used, or "" when it can."""
+    if not isinstance(value, str):
+        return "work_items.browse_url must be a string"
+    if not value:
+        return ""
+    if not BROWSE_URL_PATTERN.match(value) or len(BROWSE_PLACEHOLDER.findall(value)) != 1:
+        return (f"work_items.browse_url {value!r} must start with https://, hold no spaces and"
+                " carry exactly one placeholder, {key} or {number}")
+    return ""
+
+
+def config_errors(config: dict[str, Any]) -> list[str]:
+    """What in the team's configuration cannot be used, each naming its setting."""
+    errors = []
+    problem = browse_url_problem(config.get("work_items", {}).get("browse_url", ""))
+    if problem:
+        errors.append(problem)
+    return errors
+
+
+def tracker_block(root: Path, config: dict[str, Any]) -> dict[str, str] | None:
+    """Where the work tracker's tickets are opened, for any reader of the
+    measures file to turn a key into a link. Only an address the team set, or
+    one derived from a GitHub repository, is written: a tracker's address is
+    never taken from the collector's environment, so it reaches a committed
+    file only when the team chose to put it there."""
+    settings = config["work_items"]
+    source = settings.get("source", "none")
+    if source == "none":
+        return None
+    block = {"source": source}
+    configured = settings.get("browse_url", "")
+    if configured and not browse_url_problem(configured):
+        block["browse_url"] = configured
+    elif not configured and source in ("github", "pull_requests"):
+        try:
+            repository = github_repository(root, settings.get("repository", ""), "work_items.repository")
+        except SourceError:
+            repository = ""
+        if repository:
+            server = (os.environ.get("GITHUB_SERVER_URL") or "https://github.com").rstrip("/")
+            if server.startswith("https://"):
+                kind = "issues" if source == "github" else "pull"
+                block["browse_url"] = f"{server}/{repository}/{kind}/{{number}}"
+    return block
+
+
 def github_http() -> Http:
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if not token:
@@ -1824,6 +1879,9 @@ def collect(
         events[event["id"]] = event
 
     readings, quality = compute(live_events(events), config, sources, as_of)
+    for problem in config_errors(config):
+        print(f"measures: {problem}; left out of the measures file", file=sys.stderr)
+    ticket_address = tracker_block(root, config)
     document = {
         "$schema": SCHEMA_URL,
         "schema_version": SCHEMA_VERSION,
@@ -1831,6 +1889,7 @@ def collect(
         "as_of": as_of.strftime("%Y-%m-%d"),
         "generator": {"name": "sloop-measures", "version": GENERATOR_VERSION},
         "sources": sources,
+        **({"tracker": ticket_address} if ticket_address else {}),
         "definitions": [
             {k: v for k, v in d.items() if k != "requires"} for d in DEFINITIONS
         ],
@@ -1927,6 +1986,12 @@ def validate_all(root: Path) -> list[str]:
     if document is None:
         return [f"{MEASURES_DIR}/{OUTPUT_FILE} does not exist"]
     errors = validate(document, schema, schema)
+    browse = (document.get("tracker") or {}).get("browse_url") if isinstance(document.get("tracker"), dict) else None
+    if isinstance(browse, str) and len(BROWSE_PLACEHOLDER.findall(browse)) != 1:
+        errors.append(f"$.tracker.browse_url: {browse!r} must carry exactly one placeholder, {{key}} or {{number}}")
+    config_path = root / MEASURES_DIR / CONFIG_FILE
+    if config_path.exists():
+        errors.extend(f"{MEASURES_DIR}/{CONFIG_FILE}: {e}" for e in config_errors(load_config(root)))
     major = str(document.get("schema_version", "0")).split(".")[0]
     if major != SCHEMA_VERSION.split(".")[0]:
         errors.append(f"$.schema_version: this collector reads {SCHEMA_VERSION.split('.')[0]}.x only")
@@ -2357,6 +2422,10 @@ def init(root: Path, args: argparse.Namespace, ignore: bool = True) -> list[str]
             config["work_items"]["started_labels"] = args.started_label
         if args.incident_jql:
             config["failures"]["incident_jql"] = args.incident_jql
+        if getattr(args, "browse_url", ""):
+            config["work_items"]["browse_url"] = args.browse_url
+        for problem in config_errors(config):
+            raise SystemExit(f"Configuration error: {problem}.")
         config["checks"]["source"] = args.checks
         if args.checks_repository:
             config["checks"]["repository"] = args.checks_repository
@@ -2650,6 +2719,10 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--started-label", action="append", default=[],
                         help="a GitHub label meaning work has started; repeat for more (default: 'in progress')")
     p_init.add_argument("--incident-jql", default="")
+    p_init.add_argument("--browse-url", default="",
+                        help="where a person opens a ticket, with {key} or {number} where the key goes,"
+                             " such as https://yourteam.example.net/browse/{key} (default: derived for"
+                             " GitHub sources, none otherwise)")
     p_init.add_argument("--checks", choices=["none", "github"], default="none",
                         help="where to read whether a deployed commit had a failed check")
     p_init.add_argument("--checks-repository", default="", help="owner/name, if origin is not the GitHub repository")
