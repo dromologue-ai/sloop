@@ -27,12 +27,15 @@ problems are patched repeatedly, and each patch counts as delivery.
 
 **Denominator:** production deployments in the period. **Numerator:** those that
 were unplanned. A deployment is unplanned when it ships a revert, or a commit
-whose subject matches the configured hotfix pattern, or when its handover line
-marks it unplanned, or when it was recorded with the script as unplanned.
+whose subject names a fix ("Fix ...", "fix(api): ...", "hotfix: ...", by a
+pattern the team can narrow), or when it recovered an earlier failure, such as
+the deployment that fixed an incident, or when its handover line marks it
+unplanned, or when it was recorded with the script as unplanned.
 **Minimum evidence:** 5 deployments. **Maximum age:** 7 days.
 
 By hand: count the production deployments in the period, count those that
-carried a revert or a hotfix or were made only to put something right, divide,
+carried a revert or a fix, recovered a failure, or were made only to put
+something right, divide,
 and multiply by 100.
 
 It needs git and the deployment record.

@@ -24,15 +24,16 @@ notices the drift until a quarter has passed with three releases in it.
 **Count:** production deployments in the period, divided by the number of
 sprints of it the deployment record covers, a sprint being fourteen days unless
 the team sets its own. The current month and sprint are measured to the as-of
-date. **Coverage:** the reading is made once the record covers the whole period
-or at least seven days of it, so a new repository has a reading in its second
-week. A covered period with no deployments reads 0.0, which is a finding. A
-period the record covers less of cannot be read, because a missing record is
-not a quiet sprint. **Maximum age:** 7 days.
+date. **Coverage:** the reading is made from the first day the record covers,
+so a new repository has a reading on its first day, and it is marked as to
+date, with the days covered, until the record covers the whole period. A
+covered period with no deployments reads 0.0, which is a finding. A period
+before the first deployment in the record is not read, because a missing
+record is not a quiet sprint. **Maximum age:** 7 days.
 
 By hand: count the production deployments in the period and divide by the
-number of days you have a record for, times the days in a sprint. Do not read a period you
-have a record for less than seven days of, unless the record covers all of it.
+number of days you have a record for, times the days in a sprint, and say how
+many days that was when the record does not cover the whole period.
 
 It needs only the deployment record.
 

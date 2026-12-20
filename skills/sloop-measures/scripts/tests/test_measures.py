@@ -734,10 +734,11 @@ class DeploymentFrequency(unittest.TestCase):
 
         young = [deploy("v1", "2026-12-12T00:00:00Z"), deploy("v2", "2026-12-14T00:00:00Z")]
         readings, _ = m.compute(as_map(young), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
-        for period in ("rolling-30d", "2026-12"):  # four days covered
+        for period in ("rolling-30d", "2026-12"):  # four days covered: read over them, marked to date
             r = reading(readings, "deployment-frequency", period)
-            self.assertEqual((r["status"], r["value"]), ("insufficient_evidence", None))
-        sprint = reading(readings, "deployment-frequency", "sprint-2026-12-14")  # covered in full to the as-of date
+            self.assertEqual((r["status"], r["value"], r["complete"]), ("ok", 7.0, False))
+            self.assertNotIn("to_date", r)
+        sprint = reading(readings, "deployment-frequency", "sprint-2026-12-14")
         self.assertEqual(sprint["status"], "ok")
 
 
@@ -782,6 +783,53 @@ class ReworkRate(unittest.TestCase):
         readings, _ = m.compute(as_map([deploy("deploy-77", "2026-12-03T00:00:00Z"), recorded]),
                                 m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
         self.assertEqual(reading(readings, "rework-rate", "rolling-30d")["numerator"], 1)
+
+
+class ReworkFromFixes(unittest.TestCase):
+    """History shaped like a young product's: fixes named "Fix ..." or
+    "fix(scope): ...", and incidents resolved by the deployment that fixed them."""
+
+    def test_a_deployment_shipping_a_fix_is_unplanned_but_does_not_fail_the_one_before(self):
+        # SPEC: AC-RW-03
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            subjects = ["Add the export", "Fix the export button on Safari", "fix(api): handle an empty list",
+                        "Prefix the cache keys", "Fixes the overflow in the table", "Add the import",
+                        "Bugfix: guard the upload", "Fixed the date format", "Document the export"]
+            for day, subject in enumerate(subjects, 1):
+                repo.commit(subject, f"2026-12-{day:02d}T10:00:00Z")
+                repo.tag(f"v{day}", f"2026-12-{day:02d}T12:00:00Z")
+            repo.config()
+            os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+            try:
+                result = m.collect(repo.path)
+            finally:
+                os.environ.pop("SLOOP_MEASURES_NOW", None)
+        unplanned = sorted(e["ref"] for e in result["events"].values() if e["type"] == "deployment.unplanned")
+        self.assertEqual(unplanned, ["v2", "v3", "v5", "v7", "v8"])
+        r = reading(result["document"]["readings"], "rework-rate", "rolling-30d")
+        self.assertEqual((r["status"], r["numerator"], r["denominator"], r["value"]), ("ok", 5, 9, 55.6))
+        cfr = reading(result["document"]["readings"], "change-failure-rate", "rolling-30d")
+        self.assertEqual(cfr["numerator"], 0)  # a fix is rework, not proof the deployment before it failed
+
+    def test_the_deployment_that_recovered_a_failure_is_unplanned(self):
+        # SPEC: AC-RW-04
+        events = [deploy(f"v{i}", f"2026-12-0{i}T12:00:00Z") for i in range(1, 7)]
+        events += [
+            failure("incident", "GH-51", "2026-12-01T14:00:00Z", "v1"),
+            simple("failure.recovered", "recovered:GH-51", "2026-12-03T15:00:00Z", ["v1"], "github"),
+            failure("incident", "GH-52", "2026-12-04T13:00:00Z", "v4"),
+            simple("failure.recovered", "recovered:GH-52", "2026-12-05T12:00:00Z", ["v4"], "github"),
+            failure("incident", "GH-54", "2026-12-06T13:00:00Z", "v6"),
+            simple("failure.recovered", "recovered:GH-54", "2026-12-06T18:00:00Z", ["v6"], "github"),
+        ]
+        readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        r = reading(readings, "rework-rate", "rolling-30d")
+        # v3, the last deployment before GH-51 was resolved, and v5, which shipped as GH-52 was resolved;
+        # GH-54 was resolved with no deployment after v6, so nothing more is counted.
+        self.assertEqual((r["numerator"], r["denominator"]), (2, 6))
+        self.assertEqual(m.config_errors(m.merge(m.DEFAULT_CONFIG, {"rework": {"fix_pattern": "(fix"}})),
+                         ["rework.fix_pattern '(fix' is not a regular expression"])
 
 
 class RecoveryTime(unittest.TestCase):
@@ -1691,13 +1739,18 @@ class ToDateReadings(unittest.TestCase):
         self.assertIs(reading(readings, "deployment-frequency", "2026-10")["complete"], False)
         self.assertIs(reading(readings, "deployment-frequency", "2026-12")["complete"], False)
 
-    def test_deployment_frequency_too_young_to_read_carries_its_count_to_date(self):
-        # SPEC: AC-TODATE-03
+    def failing(self):
+        """The young record with two failed deployments still open."""
+        return self.young() + [failure("check", "v0", "2026-12-17T08:00:00Z", "v0"),
+                               failure("check", "v1", "2026-12-18T08:00:00Z", "v1")]
+
+    def test_deployment_frequency_is_read_from_the_first_day_and_marked_to_date(self):
+        # SPEC: AC-TODATE-03, AC-DF-02
         readings, _ = m.compute(as_map(self.young()), self.FROM, OK_SOURCES[:1], self.NOW)
         r = reading(readings, "deployment-frequency", "rolling-30d")
-        self.assertEqual((r["value"], r["status"]), (None, "insufficient_evidence"))
-        self.assertEqual(r["to_date"], {"value": 22, "n": 22, "covered_days": 4,
-                                        "basis": "22 deployments in the 4 days measured"})
+        self.assertEqual((r["status"], r["n"], r["value"], r["complete"]), ("ok", 22, 77.0, False))
+        self.assertEqual(r["covered"]["days"], 4)
+        self.assertNotIn("to_date", r)
 
     def test_recovery_time_with_only_open_failures_carries_their_median_age(self):
         # SPEC: AC-TODATE-04
@@ -1741,19 +1794,22 @@ class ToDateReadings(unittest.TestCase):
 
     def test_no_comparison_reads_a_to_date_value(self):
         # SPEC: AC-TODATE-07, AC-DASH-09
-        readings, _ = m.compute(as_map(self.young()), self.FROM, OK_SOURCES[:1], self.NOW)
+        readings, _ = m.compute(as_map(self.failing()), self.FROM, OK_SOURCES[:1], self.NOW)
         document = dashboard_document([], [])
         document["readings"] = readings
-        page = dash.render(document, self.young())
-        at = page.index('id="m-deployment-frequency"')
+        page = dash.render(document, self.failing())
+        at = page.index('id="m-failed-deployment-recovery-time"')
         card = page[at:page.index("<article", at)]
-        self.assertIn('class="value todate">22', card)
+        self.assertIn('class="value todate">', card)
         self.assertIn("to date", card)
-        self.assertIn("22 deployments in the 4 days measured", card)
+        self.assertIn("median age of 2 still open", card)
         self.assertNotIn("over 90 days", card)
         self.assertNotIn('class="dot"', card)  # nothing drawn on the trend from it
         at = page.index('id="m-change-failure-rate"')
         self.assertIn("Too soon to compare", page[at:page.index("<article", at)])
+        quiet, _ = m.compute(as_map(self.young()), self.FROM, OK_SOURCES[:1], self.NOW)
+        document["readings"] = quiet
+        page = dash.render(document, self.young())
         at = page.index('id="m-failed-deployment-recovery-time"')
         self.assertIn("No failed deployment to recover from", page[at:page.index("<article", at)])
         for r in readings:
@@ -1763,7 +1819,7 @@ class ToDateReadings(unittest.TestCase):
     def test_validate_reads_old_and_new_files_and_refuses_a_misplaced_to_date(self):
         # SPEC: AC-TODATE-08
         schema = m.load_schema()
-        readings, _ = m.compute(as_map(self.young()), self.FROM, OK_SOURCES[:1], self.NOW)
+        readings, _ = m.compute(as_map(self.failing()), self.FROM, OK_SOURCES[:1], self.NOW)
         document = dashboard_document([], [])
         document["readings"] = readings
         self.assertEqual(m.validate(document, schema, schema), [])

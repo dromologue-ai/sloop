@@ -34,8 +34,8 @@
     rdfs:label "The S Loop" ;
     skos:definition "The records a run of the S Loop keeps, the loop's own steps, skills, moves and working practices, and the measures that read the loop across many changes. Measures describe a team's system and never its people." ;
     owl:imports <https://dromologue.ai/ns/archetypes> ;
-    owl:versionInfo "1.5.0" ;
-    owl:versionIRI <https://dromologue.ai/ns/sloop/1.5.0> ;
+    owl:versionInfo "1.6.0" ;
+    owl:versionIRI <https://dromologue.ai/ns/sloop/1.6.0> ;
     dcterms:license <https://creativecommons.org/licenses/by/4.0/> ;
     dcterms:creator "dromologue.ai" ;
     sh:entailment <http://www.w3.org/ns/entailment/RDFS> .
@@ -607,7 +607,7 @@ sloop:TimeToCustomer a sloop:Measure ; arc:typeName "measure" ;
 
 sloop:DeploymentFrequency a sloop:Measure ; arc:typeName "measure" ;
     rdfs:label "Deployment frequency" ;
-    sloop:measureId "deployment-frequency" ; sloop:definitionVersion "2.0.0" ;
+    sloop:measureId "deployment-frequency" ; sloop:definitionVersion "3.0.0" ;
     sloop:measureKind sloop:Count ; sloop:dimension sloop:Throughput ; sloop:unit "deployments per sprint" ;
     sloop:minimumEvidence 1 ; sloop:maximumAgeSeconds 604800 ;
     sloop:countsOver sloop:DeploymentSucceeded ;
@@ -636,11 +636,11 @@ sloop:ChangeFailureRate a sloop:Measure ; arc:typeName "measure" ;
 
 sloop:ReworkRate a sloop:Measure ; arc:typeName "measure" ;
     rdfs:label "Rework rate" ;
-    sloop:measureId "rework-rate" ; sloop:definitionVersion "1.0.0" ;
+    sloop:measureId "rework-rate" ; sloop:definitionVersion "2.0.0" ;
     sloop:measureKind sloop:Rate ; sloop:dimension sloop:Instability ; sloop:unit "percent" ;
     sloop:minimumEvidence 5 ; sloop:maximumAgeSeconds 604800 ;
     sloop:countsOver sloop:DeploymentSucceeded ;
-    sloop:computedFrom sloop:DeploymentUnplanned ;
+    sloop:computedFrom sloop:DeploymentUnplanned , sloop:FailureRecovered ;
     sloop:evidenceFor sloop:S-ship-08 , sloop:S-specify-06 , sloop:S-ship-02 ;
     sloop:balancedBy sloop:ChangeLeadTime .
 

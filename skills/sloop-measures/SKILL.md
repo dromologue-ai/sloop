@@ -18,10 +18,10 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.13.0"
+  version: "2.14.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.5.0"
+  ontology-version: "1.6.0"
   skill-o: "1.2"
 ---
 
@@ -43,7 +43,7 @@ which this skill reads as a deployment, is in
 | Time to customer | hours from commit to a release to customers | git and a customer release signal: tags, published releases, the release pipeline or handovers |
 | Deployment frequency | production deployments per sprint | deployments |
 | Change failure rate | share of deployments that failed | deployments; reverts and hotfixes from git, releases shipped with a failed check, incidents, or recorded failures |
-| Rework rate | share of deployments that were unplanned | deployments and git |
+| Rework rate | share of deployments that were unplanned: a revert, a fix, or the one that recovered a failure | deployments and git |
 | Failed deployment recovery time | hours from a failed deployment to its recovery | deployments and failures |
 | Releases shipped past a failed check | share of deployments whose commit had a failed check | CI check results |
 | Obligations discharged | share of selected obligations whose check passed at release | the release handover's obligations line, the CI check that encodes each obligation, or recordings |
