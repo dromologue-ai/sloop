@@ -27,18 +27,25 @@ jobs:
         run: |
           python3 -m json.tool skills/sloop-measures/references/measures.schema.json > /dev/null
           python3 -m json.tool skills/sloop-measures/references/config-example.json > /dev/null
+      - name: Write the dashboard from a collected store
+        run: |
+          python3 skills/sloop-measures/scripts/measures.py --local init --force
+          python3 skills/sloop-measures/scripts/measures.py --local collect
+          python3 skills/sloop-measures/scripts/measures.py --local validate
+          python3 skills/sloop-measures/scripts/measures.py --local dashboard --out "$RUNNER_TEMP/measures.html"
+          grep -q "The ten measures" "$RUNNER_TEMP/measures.html"
       - name: Check every SPEC marker names a written criterion
         run: |
           python3 - <<'PY'
           import re, pathlib
           pairs = {
-              "skills/sloop-measures": ("references/definitions.md", "scripts/tests/test_measures.py"),
-              "skills/sloop-measures-install": ("SKILL.md", "scripts/tests/test_install.py"),
+              "skills/sloop-measures": (["references/definitions.md", "references/dashboard.md"], "scripts/tests/test_measures.py"),
+              "skills/sloop-measures-install": (["SKILL.md"], "scripts/tests/test_install.py"),
           }
           failed = False
           for skill, (criteria, tests) in pairs.items():
               base = pathlib.Path(skill)
-              written = set(re.findall(r"\*\*(AC-[A-Z]+-\d+)\.\*\*", (base / criteria).read_text()))
+              written = set(re.findall(r"\*\*(AC-[A-Z]+-\d+)\.\*\*", "".join((base / c).read_text() for c in criteria)))
               marked = set(re.findall(r"AC-[A-Z]+-\d+", "".join(re.findall(r"# SPEC: (.*)", (base / tests).read_text()))))
               unbound, unknown = sorted(written - marked), sorted(marked - written)
               print(f"{skill}: criteria {len(written)}, bound {len(marked & written)}")

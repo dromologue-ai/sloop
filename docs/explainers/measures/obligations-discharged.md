@@ -29,8 +29,10 @@ release after release.
 **Denominator:** one entry per selected obligation per release in the period,
 discharged or outstanding. **Numerator:** the discharged ones. **Source:** each
 release handover carries one line naming the selected obligations whose policy
-check passed and those whose check failed or was not evaluated. A team not
-using the S Loop records the same with the measures script. **Without
+check passed and those whose check failed or was not evaluated. Where each
+obligation is encoded as a named check in CI, the measures read the checks on
+each released commit instead. A team not using the S Loop records the same
+with the measures script. **Without
 obligations:** a repository that keeps none reads "no source", never zero, and
 every other measure is unaffected. **Minimum evidence:** 5 obligations.
 **Maximum age:** 7 days.

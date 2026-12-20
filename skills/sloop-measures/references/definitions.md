@@ -13,21 +13,21 @@ in [setup.md](setup.md).
 
 | Event | What it records | Where it comes from |
 |---|---|---|
-| `work_item.started` | The first time a work item entered an in-progress state | The work tracker: Jira's status history, read by status category, or a GitHub issue's timeline |
-| `work_item.done` | The last time a work item entered a done state, where it is still done | The same |
+| `work_item.started` | The first time a work item entered an in-progress state | The work tracker: Jira's status history, read by status category, or a GitHub issue's timeline; or, for a team with no tracker, a pull request's opening or first commit |
+| `work_item.done` | The last time a work item entered a done state, where it is still done | The same; for a pull request, its merge |
 | `change.committed` | A commit, timed when it was written, linked to the first deployment that shipped it | Git, between one deployment and the one before it |
 | `deployment.succeeded` | A production deployment, with the work item keys in the commits it shipped | Release tags, a recorded deployment step, or Ship's release handover |
 | `deployment.unplanned` | A deployment made to fix or undo something already in production | A revert or hotfix among the commits it shipped, its handover, or its recording |
 | `deployment.checked` | Whether the commit a deployment shipped had a failed check, as `kind` passed or failed | The CI platform's check results, the handover, or the recording |
-| `failure.attributed` | A failure needing remediation, linked to the deployment it is attributed to | Reverts, hotfixes, recorded rollbacks, incidents |
-| `failure.recovered` | The failure of a deployment recovered, linked to that deployment | The deployment that shipped the revert or hotfix, a resolved incident, or a recording |
+| `failure.attributed` | A failure needing remediation, linked to the deployment it is attributed to | Reverts, hotfixes, releases shipped with a failed check, recorded rollbacks, incidents |
+| `failure.recovered` | The failure of a deployment recovered, linked to that deployment | The deployment that shipped the revert or hotfix, the next deployment whose checks passed, a resolved incident, or a recording |
 | `incident.opened` | An incident, with the work items it is linked to | The incident record |
 | `incident.resolved` | The incident resolved | The incident record |
-| `obligation.discharged` | A selected obligation whose check passed at a release, linked to the release | The handover's obligations line, or a recording |
+| `obligation.discharged` | A selected obligation whose check passed at a release, linked to the release | The handover's obligations line, the named CI check that encodes the obligation, or a recording |
 | `obligation.outstanding` | A selected obligation whose check failed or did not run at a release | The same |
-| `version.released` | A version released, such as a build published as a numbered version | Version tags, a recording from the build pipeline, or a handover line marked `"stage": "version"` |
+| `version.released` | A version released, such as a build published as a numbered version | Version tags, releases published on the code host, a recording from the build pipeline, or a handover line marked `"stage": "version"` |
 | `loop.step` | One step of an S Loop run (`kind` is `scope`, `scaffold`, `specify`, `build`, `review`, `fix`, `release` or `verdict`), against the change it belongs to; a fix links the finding or failed check it answers | Recorded with `record-step` as each step ends |
-| `customer.released` | A release reaching customers, such as general availability or an app store release | Customer release tags, a recording from the release pipeline, or a handover line marked `"stage": "customer"` |
+| `customer.released` | A release reaching customers, such as general availability or an app store release | Customer release tags, releases published on the code host, a recording from the release pipeline, or a handover line marked `"stage": "customer"` |
 
 The commits the measures script writes itself, those whose subject starts
 `measures:`, are data rather than change, and no event is made from them.
@@ -44,8 +44,9 @@ signal:
 | Production | The change is running in production and its full CI has passed | change lead time | `deployments` |
 | Customer | The change has been released to customers | time to customer | `stages.customer` |
 
-A team sets up each stop point with release tags of its own pattern, a
-recording from its build or release pipeline, or the release handovers, or
+A team sets up each stop point with release tags of its own pattern, the
+releases it publishes on its code host (drafts and pre-releases are left out),
+a recording from its build or release pipeline, or the release handovers, or
 leaves it off. A stop point nobody has set up reads "no source" and affects
 nothing else. All three start from the same `change.committed` times, so the
 gaps between them show where a change waits: before it is versioned, between a
@@ -65,7 +66,11 @@ an in-progress state to the first production deployment that carries it.
   mapping. In GitHub Issues, whose Project Status field keeps no history the
   API can read, it is the earliest of an in-progress label being added, a pull
   request being linked, and the first commit on a branch named for the issue.
-  The clock does not restart when an item is reopened.
+  The clock does not restart when an item is reopened. A team that keeps no
+  work tracker can treat each pull request as the work item
+  (`work_items.source` is `pull_requests`): it starts at the earlier of the
+  pull request being opened and its first commit being written, and is done
+  when merged; one closed without merging is never done.
 - **Stop:** the first `deployment.succeeded` at or after the start whose links
   include the item's key. "Done" in the tracker is not the stop: done is not in
   production.
@@ -77,8 +82,11 @@ an in-progress state to the first production deployment that carries it.
 - **Aggregates:** the median, which is the reading's value, and the 85th
   percentile, by linear interpolation between the closest ranks. Never the mean:
   cycle times are heavily skewed, and one stuck item moves a mean a long way.
-- **Periods:** each calendar month, and the rolling 30 and 90 days to the as-of
-  date.
+- **Periods:** each calendar month, each ISO week (Monday to Sunday, named
+  such as `2026-W51`), and the rolling 30 and 90 days to the as-of date. The
+  current month and week are read to the as-of date. Twelve months and
+  thirteen weeks are kept, none before the first deployment in the record, so
+  a young repository has a weekly trend before it has a monthly one.
 - **Minimum evidence:** 5 items. **Maximum age:** 7 days.
 - **Evidence for:** S-specify-05, tasks small enough to state their own check;
   S-method-05, one change in flight.
@@ -103,12 +111,22 @@ either side of it.
 - **AC-CT-04.** Given fewer items than the minimum evidence, the reading's
   status is `insufficient_evidence` and it carries no value, only n.
 - **AC-CT-05.** Given no work item source, the reading's status is `no_source`.
+- **AC-PER-01.** Given deployments from a Friday in one month to the middle of
+  the next, every measure has a reading for each ISO week from the first
+  deployment's week to the as-of date's, each week runs Monday to Sunday, a
+  week's reading names no event file, and every reading validates.
+- **AC-PR-01.** Given pull requests as the work items, a merged pull request
+  started at the earlier of its opening and its first commit and was done at
+  its merge; one closed without merging is never done; one outside the
+  lookback is not read; no title, body or commit message reaches an event; and
+  a squash merge's subject naming the pull request carries it.
 
 ## Change failure rate
 
-**Version 1.0.0, 2026-12-17.** The percentage of production deployments in the
+**Version 1.1.0, 2026-12-20.** The percentage of production deployments in the
 period that led to a failure needing remediation: a rollback, an unplanned
-fix, or an incident attributed to the deployment.
+fix, an incident attributed to the deployment, or a release shipped with a
+failed check.
 
 - **Denominator:** `deployment.succeeded` events in the period.
 - **Numerator:** those deployments with at least one `failure.attributed`
@@ -121,8 +139,14 @@ fix, or an incident attributed to the deployment.
     attributed to the last deployment before it;
   - an **incident** is attributed to the latest deployment that shipped a work
     item the incident is linked to;
+  - a **failed check**: a deployment whose commit had a failed check
+    (`deployment.checked` of kind `failed`) is itself the failure, since what
+    it shipped needs a further release to put right;
   - a **rollback** or other failure recorded with `measures.py record-failure`
     is attributed to the deployment it names.
+
+  `failures.sources` chooses among `reverts`, `hotfixes`, `failed_checks` and
+  `recorded`; all four are on by default.
 - **Periods, minimum evidence and maximum age:** as cycle time, with the
   minimum counted in deployments.
 - **Evidence for:** S-ship-02, the enforced layer before release; S-ship-07,
@@ -130,7 +154,8 @@ fix, or an incident attributed to the deployment.
 
 **By hand.** Count the production deployments in the period. Count how many of
 them were followed within seven days by a revert of something they shipped, a
-hotfix, a rollback, or an incident linked to work they shipped. Divide the
+hotfix, a rollback, or an incident linked to work they shipped, or shipped
+with a check that had failed. Divide the
 second count by the first and multiply by 100.
 
 **Acceptance criteria.**
@@ -145,6 +170,12 @@ second count by the first and multiply by 100.
 - **AC-CFR-04.** Given an incident linked to an item shipped by two
   deployments, it is attributed to the later of the two inside the window, and
   an incident outside the window is not attributed.
+- **AC-CFR-05.** Given five deployments whose checks passed, failed, failed,
+  passed and failed, the three that failed are failures, the reading is 3 of
+  5, 60.0 per cent, and each event validates.
+
+**History.** 1.1.0, 2026-12-20: a release shipped with a failed check is a
+failure. 1.0.0, 2026-12-17: first definition.
 
 ## Change lead time
 
@@ -267,17 +298,19 @@ to the first release to customers that contains it.
 
 ## Deployment frequency
 
-**Version 1.0.0, 2026-12-19.** The number of production deployments in the
+**Version 1.1.0, 2026-12-20.** The number of production deployments in the
 period, per week.
 
 - **Count:** `deployment.succeeded` events in the period, divided by the
-  period's length in weeks. The current month is measured to the as-of date.
-- **Coverage:** the reading is made only for a period the deployment record
-  covers in full, that is, a period starting on or after the first deployment
-  in the record. A covered period with no deployments reads 0.0, which is a
-  finding; a period the record does not cover cannot be read, because a
-  missing record is not a quiet month.
-- **Periods:** as cycle time. **Minimum evidence:** a covered period.
+  number of weeks of it the deployment record covers. The current month and
+  week are measured to the as-of date.
+- **Coverage:** the record covers a period from the first deployment it holds,
+  or from the period's start if that is later, counted in whole days. The
+  reading is made once the record covers the whole period or at least seven
+  days of it. A covered period with no deployments reads 0.0, which is a
+  finding; a period the record covers less of cannot be read, because a
+  missing record is not a quiet week.
+- **Periods:** as cycle time. **Minimum evidence:** the coverage above.
   **Maximum age:** 7 days.
 - **Evidence for:** S-method-05, one change in flight; S-method-06, the verdict
   opening the next change.
@@ -285,16 +318,23 @@ period, per week.
   if more of what is deployed fails.
 
 **By hand.** Count the production deployments in the period and divide by the
-number of days in it, times seven. Do not read a period that starts before the
-first deployment you have a record of.
+number of days in it you have a record for, times seven. Do not read a period
+you have a record for less than seven days of, unless the record covers all of
+it.
 
 **Acceptance criteria.**
 
 - **AC-DF-01.** Given six deployments in the 30 days to the as-of date, and a
   record starting before them, the reading is 1.4 deployments a week.
 - **AC-DF-02.** Given a month inside the record with no deployments, the
-  reading is 0.0 and readable; given a month or window starting before the
-  first deployment, the status is `insufficient_evidence` with no value.
+  reading is 0.0 and readable; given a month the record covers seventeen days
+  of, it is read over those seventeen days; given a month or window the record
+  covers four days of, the status is `insufficient_evidence` with no value,
+  while a week it covers in full is read.
+
+**History.** 1.1.0, 2026-12-20: a period is read over the days the record
+covers once it covers seven, so a young repository has a reading. 1.0.0,
+2026-12-19: first definition.
 
 ## Rework rate
 
@@ -330,13 +370,15 @@ Divide the second count by the first and multiply by 100.
 
 ## Failed deployment recovery time
 
-**Version 1.0.0, 2026-12-19.** The elapsed time from a production deployment
+**Version 1.1.0, 2026-12-20.** The elapsed time from a production deployment
 that failed to the first recovery recorded against it.
 
 - **Start:** a `deployment.succeeded` with at least one `failure.attributed`.
 - **Stop:** the earliest `failure.recovered` linked to that deployment, at or
   after it: for a revert or a hotfix, the first deployment that shipped the
-  fixing commit; for an incident, the time the incident was resolved; for a
+  fixing commit; for a release shipped with a failed check, the next
+  deployment whose checks all passed; for an incident, the time the incident
+  was resolved; for a
   rollback or anything else, the time given to
   `measures.py record-recovery`.
 - **Population:** failed deployments recovered in the period. A deployment
@@ -364,6 +406,13 @@ and the 85th percentile.
   `failures_unrecovered`.
 - **AC-RT-03.** Given an incident attributed to a deployment and resolved, the
   deployment recovered when the incident was resolved.
+- **AC-RT-04.** Given two releases in a row shipped with a failed check, both
+  recovered at the next release whose checks passed; a failed one with no
+  passing release after it is counted in `failures_unrecovered`; and fewer
+  than three recoveries read `insufficient_evidence`.
+
+**History.** 1.1.0, 2026-12-20: a release shipped with a failed check recovers
+at the next release whose checks passed. 1.0.0, 2026-12-19: first definition.
 
 ## Releases shipped past a failed check
 
@@ -423,8 +472,15 @@ check passed at the release that carried them.
   <!-- sloop-obligations: {"release": "2026.12.1", "discharged": ["OB-01", "OB-02"], "outstanding": ["OB-03"]} -->
   ```
 
-  A team not using the S Loop records the same with
-  `measures.py record-obligations`. An obligation is placed at the time of the
+  Where each selected obligation is encoded as a named check in CI, as
+  S-scaffold-05 asks, the obligations can be read from the checks instead:
+  `obligations.source` is `checks` and `obligations.names` lists the checks.
+  At each release, a named check that passed on the released commit is
+  discharged, and one that failed or did not run is outstanding; while any is
+  still running the release is read again next time. A check's name becomes
+  the obligation's identifier with each run of other characters replaced by a
+  hyphen, so `analyse (python)` is `analyse-python`. A team not using the S
+  Loop records the same with `measures.py record-obligations`. An obligation is placed at the time of the
   release it names, or at the line's `"at"` where the release is not in the
   deployment record.
 - **Without obligations:** a repository that keeps no obligations reads
@@ -447,6 +503,11 @@ releases, divide by the total selected, and multiply by 100.
   cent; a line left as the template's placeholder is not read.
 - **AC-OB-02.** Given a repository with no obligations recorded, the status is
   `no_source`.
+- **AC-OB-03.** Given four named obligation checks at a release, of which two
+  passed, one failed and one did not run, two are discharged and two
+  outstanding; given one still running, nothing is read for that release; and
+  given obligation checks with no check source, the obligations source reads
+  `not_configured`.
 
 ## How the measures fit together
 
@@ -513,6 +574,9 @@ compares a team with its own history and never prints a tier.
 - **AC-SRC-02.** Given release tags as the deployment source, each deployment
   is timed by its tag and linked to the work item keys in the commits since the
   previous tag.
+- **AC-SRC-04.** Given published releases as a stop point's source, each
+  release is timed when it was published and carries its tag's commit, and a
+  draft or a pre-release is not read.
 - **AC-SRC-03.** Given release handovers as the deployment source, each
   filled release line for production is a deployment at its stated time, and a
   line left as the template's placeholder, or for another environment, is not.

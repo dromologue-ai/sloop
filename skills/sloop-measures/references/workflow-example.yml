@@ -9,8 +9,9 @@
 # Secrets (Settings, Secrets and variables, Actions): JIRA_BASE_URL, JIRA_EMAIL,
 # JIRA_API_TOKEN for a read-only service account, only if work items come from Jira;
 # CONFLUENCE_* only if the page is published. The job's own GITHUB_TOKEN reads the
-# check results, and the issues where stories are kept in GitHub Issues, with the
-# checks, statuses and issues permissions below. Secrets are not given to workflows
+# check results, the published releases, the pull requests where each is the work
+# item, and the issues where stories are kept in GitHub Issues, with the checks,
+# statuses, pull-requests and issues permissions below. Secrets are not given to workflows
 # run from forks, which is correct:
 # never switch this to pull_request_target.
 
@@ -25,6 +26,7 @@ permissions:
   contents: write
   checks: read
   statuses: read
+  pull-requests: read
   issues: read
 
 concurrency:
@@ -56,6 +58,17 @@ jobs:
 
       - name: Report
         run: python3 "$MEASURES_SCRIPT" status >> "$GITHUB_STEP_SUMMARY"
+
+      # The dashboard, one self-contained page drawn from the shared measures
+      # (references/dashboard.md). Kept as the run's artefact here; publish it
+      # wherever the team reads pages, such as GitHub Pages.
+      - name: Write the dashboard
+        run: python3 "$MEASURES_SCRIPT" dashboard --out "$RUNNER_TEMP/measures/index.html"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: measures-dashboard
+          path: ${{ runner.temp }}/measures/index.html
 
       # Uncomment to publish the generated Confluence page after each collection.
       # - name: Publish to Confluence

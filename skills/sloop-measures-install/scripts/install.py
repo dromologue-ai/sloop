@@ -236,7 +236,9 @@ def install(args: argparse.Namespace) -> list[str]:
     target = root / skills_dir / SKILL
     script_rel = f"{skills_dir}/{SKILL}/scripts/measures.py"
 
-    tracker = args.work_items or ("jira" if args.jira_project else "none")
+    # On GitHub with no tracker named, each pull request is the work item, so cycle time has a source.
+    tracker = args.work_items or ("jira" if args.jira_project else
+                                  "pull_requests" if found["github"] and not found["work_item_projects"] else "none")
     if tracker == "jira" and not args.jira_project:
         raise Refusal("--work-items jira needs at least one --jira-project.")
     plan = [
@@ -250,6 +252,8 @@ def install(args: argparse.Namespace) -> list[str]:
             f"Jira projects {', '.join(args.jira_project)}" if tracker == "jira" else
             "GitHub Issues" + (f" in {args.work_items_repository}" if args.work_items_repository else
                                " in this repository") if tracker == "github" else
+            "each pull request is the work item (pass --work-items github or --work-items jira where the "
+            "stories are kept in a tracker)" if tracker == "pull_requests" else
             "none, so cycle time reads 'no source'"
             + (f" (commits mention Jira keys {', '.join(found['work_item_projects'])}: pass "
                "--jira-project to read them)" if found["work_item_projects"] else "")
@@ -257,6 +261,10 @@ def install(args: argparse.Namespace) -> list[str]:
                "numbers: pass --work-items github to read GitHub Issues)"
                if found["github_issue_references"] >= 3 else "")),
         f"Check results: {checks}",
+        "Obligations: " + (f"the CI checks {', '.join(args.obligation_check)}, one obligation each"
+                           if args.obligation_check else
+                           "read from the release handovers; name the CI check that encodes each obligation "
+                           "with --obligation-check where there are none"),
     ]
     stages = {}
     for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
@@ -268,6 +276,8 @@ def install(args: argparse.Namespace) -> list[str]:
         plan.append(f"When {meaning}: " + (
             f"tags matching {pattern_for}" if source == "tags" else
             "recorded by the pipeline with measures.py record-release" if source == "recorded" else
+            "releases published on GitHub" + (f" with tags matching {pattern_for}" if pattern_for else "")
+            if source == "releases" else
             "read from the handovers" if source == "handovers" else
             "not set up, so time to " + stage + " reads 'no source'"))
     if len(found["tag_families"]) > 1:
@@ -303,6 +313,8 @@ def install(args: argparse.Namespace) -> list[str]:
         init += ["--jira-project", key]
     if args.work_items_repository:
         init += ["--work-items-repository", args.work_items_repository]
+    for name in args.obligation_check:
+        init += ["--obligation-check", name]
     for stage, (source, pattern_for) in stages.items():
         init += [f"--{stage}-source", source]
         if pattern_for:
@@ -334,7 +346,7 @@ def install(args: argparse.Namespace) -> list[str]:
     ]
     if tracker == "jira":
         done.append("  Add JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN as repository secrets for a read-only account.")
-    if tracker == "github" and ci != "github":
+    if tracker in ("github", "pull_requests") and ci != "github":
         done.append("  Give the nightly collection a GITHUB_TOKEN that can read the repository's issues.")
     return done
 
@@ -349,16 +361,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--deployments", choices=["tags", "recorded", "handovers"], default="")
     parser.add_argument("--tag-pattern", default="")
     parser.add_argument("--handover-glob", default="")
-    parser.add_argument("--work-items", choices=["none", "jira", "github"], default="",
-                        help="where the stories are kept, chosen apart from where the code is hosted")
+    parser.add_argument("--work-items", choices=["none", "jira", "github", "pull_requests"], default="",
+                        help="where the stories are kept, chosen apart from where the code is hosted"
+                             " (default on GitHub: each pull request)")
     parser.add_argument("--jira-project", action="append", default=[], help="a Jira project key; repeat for more")
     parser.add_argument("--work-items-repository", default="",
                         help="owner/name of the GitHub repository holding the issues, if not this one")
     parser.add_argument("--checks", choices=["none", "github"], default="")
     for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
-        parser.add_argument(f"--{stage}-source", choices=["none", "tags", "recorded", "handovers"], default="",
+        parser.add_argument(f"--{stage}-source", choices=["none", "tags", "releases", "recorded", "handovers"], default="",
                             help=f"how the record shows that {meaning} (default: not set up)")
         parser.add_argument(f"--{stage}-tag-pattern", default="", help=f"the tags that mark that {meaning}")
+    parser.add_argument("--obligation-check", action="append", default=[],
+                        help="a CI check that encodes one selected obligation; repeat for more")
     parser.add_argument("--ci", choices=["none", "github"], default="", help="write the nightly job for this CI")
     parser.add_argument("--force", action="store_true", help="replace an existing configuration and job")
     parser.add_argument("--detect", action="store_true", help="print what the repository shows, as JSON, and stop")

@@ -66,12 +66,6 @@ Write in plain British English, in the simplest language that carries the
 point. Leave out client names, company details, personal data and secrets,
 including in examples, which should be clearly fictional.
 
-## How this repository is maintained
-
-Dromologue maintains the S Loop in its own source and publishes each release
-here. A contribution merged here is carried back into that source and appears
-in the next published version.
-
 ## Licence
 
 The repository is licensed under CC BY 4.0, except the code: the measures

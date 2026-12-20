@@ -11,10 +11,10 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.1.0"
+  ontology-version: "1.2.0"
   skill-o: "1.2"
 ---
 
@@ -50,17 +50,22 @@ team's usual review.
    - when it is **released to customers** (for example a `ga-*` tag, a store
      release, or a flag turned on for everyone by the release pipeline).
 
-   For each, the answer is a tag pattern, "the pipeline will record it", "the
-   handovers", or "we don't mark that"; offer the tag families the plan found.
+   For each, the answer is a tag pattern, "the releases we publish", "the
+   pipeline will record it", "the handovers", or "we don't mark that"; offer
+   the tag families the plan found.
    Then ask where the team keeps its stories, which is a separate question
    from where the code is hosted: Jira (and which project keys, offering any
    the plan found, such as `SHOP`), GitHub Issues (in this repository or
-   another), or nowhere. A repository on GitHub may well keep its stories in
-   Jira. Do not ask about anything the plan already shows.
+   another), or nowhere, in which case each pull request is the work item on
+   GitHub. A repository on GitHub may well keep its stories in Jira. Ask which
+   CI checks, if any, encode the team's obligations. Do not ask about anything
+   the plan already shows.
 3. **Install.** Run the same command without `--plan`, adding any answers as
    flags: `--version-source tags --version-tag-pattern 'v*'`,
-   `--customer-source recorded`, `--tag-pattern 'deploy-*'` for production,
-   `--work-items jira --jira-project SHOP` or `--work-items github`
+   `--customer-source recorded` or `--customer-source releases`,
+   `--tag-pattern 'deploy-*'` for production, `--obligation-check policy`
+   (repeated), `--work-items jira --jira-project SHOP`, `--work-items github`
+   or `--work-items pull_requests`
    (with `--work-items-repository owner/name` if the issues live elsewhere),
    `--deployments recorded`, `--handover-glob`,
    `--checks none` or `--ci none`. Where a stop point is recorded, show the
@@ -69,7 +74,9 @@ team's usual review.
    when the team's agent reads skills from somewhere other than
    `.claude/skills` (Claude Code) or `.agents/skills` (most other agents).
 4. **Report.** Give the person the first readings the script printed, say
-   which measures cannot be read yet and why, and name the files to commit.
+   which measures cannot be read yet and why, with the source that would feed
+   each (the measures skill's `references/setup.md`, "Making every measure
+   readable"), and name the files to commit.
    When Jira was chosen, tell them to add `JIRA_BASE_URL`, `JIRA_EMAIL` and
    `JIRA_API_TOKEN` as repository secrets for a read-only account.
 
@@ -138,6 +145,11 @@ pattern.
 host: it points out GitHub issue numbers in the commits, writes GitHub Issues
 or Jira as the team says while keeping GitHub as the source of check results,
 and refuses Jira with no project key.
+
+**AC-INST-09.** On a GitHub remote whose commits name no tracker's keys, with
+no tracker given, the installer reads each pull request as the work item; it
+writes published releases as a stop point's source and the named obligation
+checks into the configuration when given them.
 
 ## References
 

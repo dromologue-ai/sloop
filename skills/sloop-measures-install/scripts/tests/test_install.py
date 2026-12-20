@@ -195,3 +195,22 @@ class WorkTracker(unittest.TestCase):
             self.assertEqual((config["work_items"]["source"], config["checks"]["source"]), ("jira", "github"))
             code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--plan", "--work-items", "jira")
             self.assertEqual(code, 1)
+
+
+class EveryMeasureReadable(unittest.TestCase):
+    def test_pull_requests_releases_and_obligation_checks(self):
+        # SPEC: AC-INST-09
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            for day in range(1, 4):
+                repo.commit(f"Add step {day}", f"2026-12-{day:02d}T08:00:00Z")
+                repo.tag(f"v1.{day}.0", f"2026-12-{day:02d}T12:00:00Z")
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none",
+                               "--customer-source", "releases", "--customer-tag-pattern", "v*",
+                               "--obligation-check", "policy", "--obligation-check", "licences")
+            self.assertEqual(code, 0, output)
+            config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["work_items"]["source"], "pull_requests")
+        self.assertEqual(config["stages"]["customer"]["source"], "releases")
+        self.assertEqual(config["obligations"], {"source": "checks", "names": ["policy", "licences"]})
+        self.assertIn("each pull request is the work item", output)

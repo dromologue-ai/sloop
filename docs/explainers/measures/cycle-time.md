@@ -46,8 +46,10 @@ take the middle value.
 
 It needs git, a deployment record (release tags, a recorded deployment step, or
 Ship's release handovers) and a work tracker, either Jira or GitHub Issues,
-chosen apart from where the code is hosted. Without a tracker it reads "no
-source", and the other measures are unaffected.
+chosen apart from where the code is hosted. A team with no tracker can read
+each pull request as the work item, from its opening or first commit to
+production. With no work items at all it reads "no source", and the other
+measures are unaffected.
 
 Cycle time is evidence for [S-method-05](../practices/S-method-05.md), one
 change in flight, and [S-specify-05](../practices/S-specify-05.md), tasks small

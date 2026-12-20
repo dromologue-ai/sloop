@@ -28,7 +28,8 @@ makes recovery harder.
 **Start:** a production deployment with at least one failure attributed to it,
 by the same rules as [change failure rate](change-failure-rate.md). **Stop:** the
 earliest recovery linked to that deployment. For a revert or hotfix, the first
-deployment that shipped the fixing commit; for an incident, the time it was
+deployment that shipped the fixing commit; for a release shipped with a
+failed check, the next release whose checks passed; for an incident, the time it was
 resolved; for a rollback or anything else, the time recorded with the script.
 **Population:** failed deployments recovered in the period. A failed deployment
 not yet recovered is left out of the reading and counted separately in the
