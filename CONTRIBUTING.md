@@ -42,6 +42,21 @@ python3 -m unittest discover -s skills/sloop-measures-install/scripts/tests
 The repository's CI runs both on every pull request. A change to a measure's
 definition raises that definition's version as well as the skill's.
 
+## The ontology builder skills
+
+The folders in `ontology-skills/` are a copy of the ontology builder skills
+published at <https://ontology.dromologue.ai/downloads/>, and are never edited
+here. Before starting a change, bring them up to date:
+
+```sh
+python3 tools/ontology_skills.py
+```
+
+Commit whatever it changes with your change. CI fails if the copy differs from
+`ontology-skills/skills.lock.json` or if a newer set has been published. In
+Claude Code the command runs by itself when a session starts here. A change
+the skills need is asked of their publisher, not made in the copy.
+
 ## The ontology
 
 Every skill carries the same Skill-O ontology, the S Loop ontology, in its own

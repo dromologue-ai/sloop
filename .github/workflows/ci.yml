@@ -23,6 +23,8 @@ jobs:
         run: python3 -m unittest discover -s skills/sloop-measures/scripts/tests -v
       - name: Test the installer
         run: python3 -m unittest discover -s skills/sloop-measures-install/scripts/tests -v
+      - name: Test the ontology builder skills sync
+        run: python3 -m unittest discover -s tools/tests -v
       - name: Check Ship's example release workflow is the one this repository uses
         run: cmp .github/workflows/release.yml skills/sloop-ship/references/release-workflow.yml
       - name: Check the JSON references parse
@@ -94,3 +96,19 @@ jobs:
           python3 "$script" --local rdf > "$work/readings.ttl"
           cd "$GITHUB_WORKSPACE"
           skill-o check skills/sloop-measures "$work/readings.ttl"
+
+  ontology-skills:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check the ontology builder skills match their lock
+        run: python3 tools/ontology_skills.py --check
+      - name: Check the lock is the latest set published
+        run: python3 tools/ontology_skills.py --latest
+      - name: Validate the ontology builder skills against Skill-O
+        run: |
+          pip install skill-o==1.2.0
+          skill-o validate ontology-skills --strict

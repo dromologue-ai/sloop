@@ -53,6 +53,18 @@ to verdict, is in the
 explainers of every practice and measure, written for people new to them, are
 in [docs/explainers](docs/explainers/README.md).
 
+## The ontology builder skills
+
+Beside the eight S Loop skills, [`ontology-skills/`](ontology-skills/README.md)
+carries the six skills Dromologue publishes for building and keeping an
+ontology: create one from a blank start or from documents, extend one, test
+one, map one to data, and package a bounded context as an agent skill. The
+S Loop ontology is extended and tested with them, and a team can use them to
+model its own domain. They are always the latest published set: the copy is
+pinned by a lock of every file's SHA-256, `python3 tools/ontology_skills.py`
+brings it up to date, and CI fails while a newer set is published than the
+copy holds.
+
 ## Setting up the S Loop
 
 Each folder under `skills/` is a self-contained skill: a `SKILL.md` with a short
@@ -218,7 +230,7 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 2.12.0. Each release is tagged here, and each skill's version is
+This is S Loop 2.13.0. Each release is tagged here, and each skill's version is
 in its front matter. A merge to main that raises the version on this line is
 published as a release by the `release` workflow, with the merge's message as
 its notes.
