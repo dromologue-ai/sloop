@@ -294,6 +294,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Readings are also made for each sprint: consecutive spans of
     # length_days, counted from start, which is the first day of any sprint.
     "sprints": {"start": "2024-01-01", "length_days": 14},
+    # The first day the measures count, as YYYY-MM-DD; empty counts the whole
+    # record. Events before it stay in the store but no reading uses them,
+    # except the start of a clock (a commit written, an item started) whose
+    # end falls on or after it.
+    "measured_from": "",
     "checks": {
         "source": "none",
         "names": [],
@@ -1195,7 +1200,35 @@ def config_errors(config: dict[str, Any]) -> list[str]:
     problem = browse_url_problem(config.get("work_items", {}).get("browse_url", ""))
     if problem:
         errors.append(problem)
+    try:
+        measured_from(config)
+    except ValueError:
+        errors.append(f"measured_from {config.get('measured_from')!r} must be a day written YYYY-MM-DD, or empty")
     return errors
+
+
+# The events that start a clock. One written before measured_from still counts
+# when the clock stops on or after it.
+CLOCK_STARTS = ("change.committed", "work_item.started")
+
+
+def measured_from(config: dict[str, Any]) -> datetime | None:
+    """The first moment the measures count, or None to count the whole record."""
+    value = config.get("measured_from") or ""
+    if not value:
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise ValueError(value)
+    return datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+
+
+def counted(events: dict[str, dict[str, Any]], config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The events the readings use: from measured_from on, and the clock starts
+    before it, whose clocks only count if they stop on or after it."""
+    since = measured_from(config)
+    if since is None:
+        return events
+    return {k: e for k, e in events.items() if e["type"] in CLOCK_STARTS or parse_time(e["at"]) >= since}
 
 
 def tracker_block(root: Path, config: dict[str, Any]) -> dict[str, str] | None:
@@ -1495,6 +1528,7 @@ def compute(
     as_of: datetime,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Every reading, from the events alone."""
+    events = counted(events, config)
     of_type: dict[str, list[dict[str, Any]]] = {}
     for event in events.values():
         of_type.setdefault(event["type"], []).append(event)

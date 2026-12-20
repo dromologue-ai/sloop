@@ -1611,3 +1611,49 @@ class DashboardAge(unittest.TestCase):
         self.assertIn("<td>075</td><td>12-16 00:00</td><td>3 days</td>", runs)
         self.assertIn("12-14 12:00 (backfilled)", runs)
         self.assertNotIn("076", stale)
+
+
+class MeasuredFrom(unittest.TestCase):
+    def events(self):
+        commit = {"id": "commit:abc", "type": "change.committed", "at": "2026-12-08T09:00:00Z",
+                  "source": "git", "ref": "abc", "links": ["v3"]}
+        return [deploy("v1", "2026-12-02T09:00:00Z"), deploy("v2", "2026-12-05T09:00:00Z"),
+                failure("incident", "#7", "2026-12-06T09:00:00Z", "v1"),
+                commit, deploy("v3", "2026-12-10T09:00:00Z"), deploy("v4", "2026-12-12T09:00:00Z")]
+
+    def test_nothing_before_the_day_is_read_except_clocks_that_stop_after_it(self):
+        # SPEC: AC-PER-02
+        config = m.merge(m.DEFAULT_CONFIG, {"measured_from": "2026-12-09"})
+        readings, quality = m.compute(as_map(self.events()), config, OK_SOURCES[:1], AS_OF)
+        whole, _ = m.compute(as_map(self.events()), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        self.assertEqual(reading(whole, "deployment-frequency", "rolling-30d")["n"], 4)
+        self.assertEqual(reading(readings, "deployment-frequency", "rolling-30d")["n"], 2)
+        self.assertEqual(reading(readings, "change-failure-rate", "rolling-30d")["numerator"], 0)
+        self.assertEqual(quality["deployments"], 2)
+        self.assertEqual(reading(readings, "change-lead-time", "rolling-30d")["n"], 1)
+        sprints = sorted({r["period"] for r in readings if r["period"].startswith("sprint-")})
+        self.assertEqual(sprints, ["sprint-2026-11-30", "sprint-2026-12-14"])
+        later = m.merge(m.DEFAULT_CONFIG, {"measured_from": "2026-12-15"})
+        readings, _ = m.compute(as_map(self.events()), later, OK_SOURCES[:1], AS_OF)
+        self.assertEqual({r["period"] for r in readings if r["period"].startswith("sprint-")}, set())
+
+    def test_a_day_not_written_as_a_date_is_named(self):
+        # SPEC: AC-PER-02
+        self.assertEqual(m.config_errors(m.merge(m.DEFAULT_CONFIG, {"measured_from": ""})), [])
+        errors = m.config_errors(m.merge(m.DEFAULT_CONFIG, {"measured_from": "17 December"}))
+        self.assertEqual(len(errors), 1)
+        self.assertIn("measured_from", errors[0])
+
+    def test_the_dashboard_counts_nothing_before_the_day(self):
+        # SPEC: AC-PER-02, AC-DASH-08
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "events").mkdir()
+            (folder / "measures.json").write_text("{}", encoding="utf-8")
+            (folder / "events" / "2026-12.jsonl").write_text(
+                "\n".join(json.dumps(e) for e in self.events()) + "\n", encoding="utf-8")
+            _, events = dash.load(folder)
+            self.assertEqual(len(events), 6)
+            (folder / "config.json").write_text(json.dumps({"measured_from": "2026-12-09"}), encoding="utf-8")
+            _, events = dash.load(folder)
+            self.assertEqual([e["ref"] for e in events], ["v3", "v4"])

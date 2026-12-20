@@ -81,12 +81,19 @@ def parse_time(value: str) -> datetime:
 
 
 def load(folder: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The readings and the events the page counts: none dated before the
+    configuration's measured_from, when it names a day."""
     document = json.loads((folder / "measures.json").read_text(encoding="utf-8"))
+    config_file = folder / "config.json"
+    config = json.loads(config_file.read_text(encoding="utf-8")) if config_file.exists() else {}
+    since = config.get("measured_from") or ""
     events = []
     for path in sorted((folder / "events").glob("*.jsonl")):
         for line in path.read_text(encoding="utf-8").splitlines():
             if line.strip():
-                events.append(json.loads(line))
+                event = json.loads(line)
+                if not since or event["at"][:10] >= since:
+                    events.append(event)
     return document, events
 
 
