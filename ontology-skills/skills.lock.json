@@ -1,0 +1,57 @@
+{
+  "bundle": "https://ontology.dromologue.ai/downloads/dromologue-ontology-skills.zip",
+  "skills": {
+    "create-an-agent-skill": {
+      "files": {
+        "SKILL.md": "ac96114daa59337a403d76b56335b3df182f1d54a2d361e30926bd44352d42c5",
+        "references/SKILL.template.md": "6c970c349d111d2832880643a491c3a5de9e57afe92b3e4b2dd73c48c16c7e33",
+        "references/access.md": "f1bf19a2290838f2fb49eac19d05de1e5c274024c53a26e3c013ebc23a02228c"
+      },
+      "version": "1.1.0"
+    },
+    "create-an-ontology": {
+      "files": {
+        "SKILL.md": "54989c58ced54e27431098f2fc52f451ca952bb0a3192f1811887a58e9bf2e50",
+        "references/colour-modelling.md": "090e28e19bfeb448ef88dc636b8def7beded978355c4d2978cbd6384b264ae05",
+        "references/components.md": "e4665ab36da37dc78aacad41e33692f36a7f7ef8e8e6cd655d40f9f1312db702",
+        "references/designs.md": "506317e45c1cb50efb7c92e607faecdf19d4c420f5c79ef94ec3d6aa586f82d0",
+        "references/dromologue.ttl": "0969e23fa62346c0a9d79daee1c5b3a1ec26da9f5f5349c3fa49584ad3edfcf5",
+        "references/layout.md": "67cf45d09bb56f8334f16ec0e6183cc8e8470c099090913a24f0bc94ebcda6f1",
+        "references/method.ttl": "67fda3ae4018da6b496cf57b111d815ac095509cbb558a5da79fafa2e0f7356d",
+        "references/spec-template.md": "90c98ad69416232589bac9ea476e19ba66c1c4fdeda7159499b671172a148900"
+      },
+      "version": "1.1.0"
+    },
+    "create-an-ontology-from-documents": {
+      "files": {
+        "SKILL.md": "02e8a9189141d9cc882aa5d5925fd3d7e5736661de65e835104af560f942186a",
+        "references/reading-documents.md": "38029070a946c87d9013a77c86d34edf35630fdf74fe4c57052fde3305947402"
+      },
+      "version": "1.1.0"
+    },
+    "extend-an-ontology": {
+      "files": {
+        "SKILL.md": "e40dab8b4f28b25ef8630d901c3ac0d9aeaf1e97723206b3069be10d54608f78",
+        "references/extension-template.ttl": "a6381d40cb9a607bd9bec499037e49d5c3a8a5ef0987dba6e63bd1da0204eb20"
+      },
+      "version": "1.1.0"
+    },
+    "map-an-ontology-to-data": {
+      "files": {
+        "SKILL.md": "e850a0576365f98f4cd27fc8b24fddbad226dcd7dd5e1f1cb48fd311a9489590",
+        "references/rml-guide.md": "dd4b966ae00f719505e6e4763239594709b958a3e455b7783975689a782b8ad2"
+      },
+      "version": "1.1.0"
+    },
+    "test-an-ontology": {
+      "files": {
+        "SKILL.md": "4aafa203f3bccd06183474a5e21d6756e867f74b67a9745a6b73763bbebe774d",
+        "references/checks.md": "9f17370dd5b4aad908458c009ac35690fab1daf7e86e31e795323f024dc6b240",
+        "references/dromologue.ttl": "0969e23fa62346c0a9d79daee1c5b3a1ec26da9f5f5349c3fa49584ad3edfcf5",
+        "references/method.ttl": "67fda3ae4018da6b496cf57b111d815ac095509cbb558a5da79fafa2e0f7356d"
+      },
+      "version": "1.1.0"
+    }
+  },
+  "source": "https://ontology.dromologue.ai/downloads/skills.json"
+}

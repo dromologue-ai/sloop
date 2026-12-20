@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/ontology_skills.py\" --if-online",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}
