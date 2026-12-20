@@ -49,8 +49,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.9.0"
-SCHEMA_VERSION = "1.7.0"
+GENERATOR_VERSION = "0.10.0"
+SCHEMA_VERSION = "1.8.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
     "https://raw.githubusercontent.com/dromologue-ai/sloop/main/"
@@ -1486,7 +1486,7 @@ def periods(as_of: datetime, windows: list[int], first: datetime | None,
     found = []
     for days in windows:
         found.append(
-            {"period": f"rolling-{days}d", "start": as_of - timedelta(days=days), "end": as_of}
+            {"period": f"rolling-{days}d", "start": as_of - timedelta(days=days), "end": as_of, "ends": as_of}
         )
     if first is None:
         return found
@@ -1496,7 +1496,7 @@ def periods(as_of: datetime, windows: list[int], first: datetime | None,
         start, end = month_bounds(month)
         if end <= first:
             break
-        months.append({"period": month, "start": start, "end": min(end, as_of)})
+        months.append({"period": month, "start": start, "end": min(end, as_of), "ends": end})
         month = (start - timedelta(days=1)).strftime("%Y-%m")
     found += months
     settings = sprints or DEFAULT_CONFIG["sprints"]
@@ -1507,7 +1507,7 @@ def periods(as_of: datetime, windows: list[int], first: datetime | None,
         end = start + length
         if end <= first:
             break
-        found.append({"period": sprint_label(start), "start": start, "end": min(end, as_of)})
+        found.append({"period": sprint_label(start), "start": start, "end": min(end, as_of), "ends": end})
         start -= length
     return found
 
@@ -1515,6 +1515,28 @@ def periods(as_of: datetime, windows: list[int], first: datetime | None,
 def sprint_label(start: datetime) -> str:
     """The sprint that begins on a day, such as sprint-2026-12-14."""
     return "sprint-" + start.strftime("%Y-%m-%d")
+
+
+def coverage(window: dict[str, Any], origin: datetime | None, as_of: datetime) -> tuple[dict[str, Any], bool]:
+    """What part of a period a reading covers, in whole days, and whether it
+    covers all of it. The record starts at `origin`: measured_from, or the
+    first event when that is unset. Days are counted by date, and the as-of
+    date counts as a whole day, so a reading does not move with the hour it is
+    taken."""
+    today = as_of.date()
+    if window["period"].startswith("rolling-"):
+        first_day, last_day = today - timedelta(days=int(window["period"][8:-1]) - 1), today
+    else:
+        first_day = window["start"].date()
+        last_day = min((window["ends"] - timedelta(microseconds=1)).date(), today)
+    begin = max(first_day, origin.date()) if origin is not None else first_day
+    days = max((last_day - begin).days + 1, 0)
+    covered = {"from": begin.isoformat(), "to": max(last_day, begin).isoformat(), "days": days}
+    return covered, window["ends"] <= as_of and begin <= first_day
+
+
+def plural(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
 
 
 def time_values(pairs: list[tuple[datetime, float]], start: datetime, end: datetime) -> list[float]:
@@ -1548,13 +1570,20 @@ def compute(
                 checks[link] = event.get("kind", "")
 
     # Each work item's cycle time, placed at the deployment that carried it.
+    # Every clock is also kept as (started, stopped or None, unit in seconds),
+    # so a to-date reading can give the age of those still open.
     cycles: list[tuple[datetime, float]] = []
+    clocks: dict[str, list[tuple[datetime, datetime | None]]] = {
+        "cycle-time": [], "change-lead-time": [], "time-to-version": [],
+        "time-to-customer": [], "failed-deployment-recovery-time": [],
+    }
     for event in of_type.get("work_item.started", []):
         began = parse_time(event["at"])
         names = {event["ref"], *event.get("links", [])}  # the item, and the pull requests linked to it
         carrying = [at for at, d in times if names & set(d.get("links", [])) and at >= began]
         if carrying:
             cycles.append((carrying[0], (carrying[0] - began).total_seconds() / 86400))
+        clocks["cycle-time"].append((began, carrying[0] if carrying else None))
 
     # Each commit's lead time to production, placed at the first deployment
     # from the one that shipped it onwards with no failed check: a deployment
@@ -1585,6 +1614,8 @@ def compute(
         written = parse_time(event["at"])
         if stop and stop >= written:
             into.append((stop, (stop - written).total_seconds() / 3600))
+        clocks["time-to-" + stage if stage in STAGES else "change-lead-time"].append(
+            (written, stop if stop and stop >= written else None))
 
     # Each failed deployment's recovery time, placed at the recovery.
     recovered: dict[str, datetime] = {}
@@ -1594,6 +1625,14 @@ def compute(
             if ref in failed_refs and ref in deployed_at and at >= deployed_at[ref]:
                 recovered[ref] = min(at, recovered.get(ref, at))
     recoveries = [(at, (at - deployed_at[ref]).total_seconds() / 3600) for ref, at in recovered.items()]
+    attributed_at: dict[str, datetime] = {}
+    for event in of_type.get("failure.attributed", []):
+        for ref in event.get("links", []):
+            if ref in deployed_at:
+                at = parse_time(event["at"])
+                attributed_at[ref] = min(at, attributed_at.get(ref, at))
+    clocks["failed-deployment-recovery-time"] = [
+        (deployed_at[ref], recovered.get(ref)) for ref in attributed_at]
 
     obligations = [
         (parse_time(e["at"]), e["type"] == "obligation.discharged")
@@ -1604,12 +1643,24 @@ def compute(
     present = set(of_type)
     status_of = {s["id"]: s["status"] for s in sources}
     first = times[0][0] if times else None
+    # Where the record starts, for what each reading covers: measured_from,
+    # or the first event that is not the start of a clock (a commit or an item
+    # started long before the record is history, not coverage).
+    origin = measured_from(config)
+    if origin is None:
+        dated = [parse_time(e["at"]) for e in events.values() if e["type"] not in CLOCK_STARTS] or \
+                [parse_time(e["at"]) for e in events.values()]
+        origin = min(dated) if dated else None
+    # Open clocks are aged to the start of the as-of day, so a to-date age
+    # does not move with the hour it is taken.
+    day_start = as_of.replace(hour=0, minute=0, second=0, microsecond=0)
     readings = []
     sprint_days = int(config.get("sprints", DEFAULT_CONFIG["sprints"])["length_days"])
     for definition in DEFINITIONS:
         blocked = source_block(definition, config, status_of, present)
         for window in periods(as_of, config["windows_days"], first, config.get("sprints")):
             start, end = window["start"], window["end"]
+            span, complete = coverage(window, origin, as_of)
             reading: dict[str, Any] = {
                 "measure": definition["id"],
                 "definition_version": definition["version"],
@@ -1617,6 +1668,8 @@ def compute(
                 "value": None,
                 "n": 0,
                 "status": "ok",
+                "covered": span,
+                "complete": complete,
             }
             in_window = [d for at, d in times if start <= at < end]
             enough = None  # None: judged by the definition's minimum evidence
@@ -1667,6 +1720,13 @@ def compute(
                 reading["status"] = blocked
             elif enough is False or (enough is None and reading["n"] < definition["quality"]["min_evidence"]):
                 reading["status"] = "insufficient_evidence"
+            if reading["status"] == "insufficient_evidence":
+                to_date = to_date_value(definition, reading, values if definition["measure_kind"] == "time" else [],
+                                        clocks.get(measure, []), min(end, day_start),
+                                        # no deployment at all is a missing record, not a quiet one
+                                        span["days"] if first is not None else 0)
+                if to_date:
+                    reading["to_date"] = to_date
             if reading["status"] != "ok":
                 reading["value"] = None
                 if "aggregates" in reading:
@@ -1702,6 +1762,36 @@ def compute(
         ),
     }
     return readings, quality
+
+
+def to_date_value(definition: dict[str, Any], reading: dict[str, Any], values: list[float],
+                  clocks: list[tuple[datetime, datetime | None]], end: datetime,
+                  covered_days: int) -> dict[str, Any] | None:
+    """What is known so far of a reading with too little evidence to be read,
+    marked as such. It is never compared, trended or gated on: the reading's
+    own value stays empty."""
+    kind = definition["measure_kind"]
+    if kind == "time":
+        if values:
+            return {"value": round(percentile(values, 0.5), 2), "n": len(values),
+                    "basis": f"median of {len(values)} so far"}
+        per = 86400 if definition["unit"] == "days" else 3600
+        ages = [(end - began).total_seconds() / per for began, stopped in clocks
+                if began < end and (stopped is None or stopped >= end)]
+        if not ages:
+            return None
+        return {"value": round(percentile(ages, 0.5), 2), "n": len(ages), "open": len(ages),
+                "basis": f"median age of {len(ages)} still open"}
+    if kind == "count":
+        if not covered_days:
+            return None  # a count over days measured is known even when it is nought
+        return {"value": reading["n"], "n": reading["n"], "covered_days": covered_days,
+                "basis": f"{plural(reading['n'], 'deployment')} in the {plural(covered_days, 'day')} measured"}
+    if not reading.get("denominator"):
+        return None
+    return {"value": round(100 * reading["numerator"] / reading["denominator"], 1), "n": reading["n"],
+            "numerator": reading["numerator"], "denominator": reading["denominator"],
+            "basis": f"{reading['numerator']} of {reading['denominator']} so far"}
 
 
 def source_block(
@@ -2026,6 +2116,9 @@ def validate_all(root: Path) -> list[str]:
     config_path = root / MEASURES_DIR / CONFIG_FILE
     if config_path.exists():
         errors.extend(f"{MEASURES_DIR}/{CONFIG_FILE}: {e}" for e in config_errors(load_config(root)))
+    for index, reading in enumerate(document.get("readings") or []):
+        if isinstance(reading, dict) and "to_date" in reading and reading.get("status") != "insufficient_evidence":
+            errors.append(f"$.readings[{index}].to_date: only a reading with insufficient evidence carries a to-date value")
     major = str(document.get("schema_version", "0")).split(".")[0]
     if major != SCHEMA_VERSION.split(".")[0]:
         errors.append(f"$.schema_version: this collector reads {SCHEMA_VERSION.split('.')[0]}.x only")
@@ -2109,6 +2202,11 @@ def status_report(root: Path) -> tuple[list[str], dict[str, Any]]:
                 shown = shown_value(definition, reading)
             else:
                 shown = f"cannot be read: {status.replace('_', ' ')} (n={reading['n']})"
+                to_date = reading.get("to_date")
+                if status == "insufficient_evidence" and to_date:
+                    shown += f"; to date, not for comparison: {to_date['value']} ({to_date['basis']})"
+            if reading.get("complete") is False and reading.get("covered"):
+                shown += f" [to date: {reading['covered']['days']} days measured]"
             lines.append(f"{definition['label']}, {reading['period']}: {shown}.")
             summary["measures"][f"{definition['id']}/{reading['period']}"] = status
     quality = document["quality"]
@@ -2311,7 +2409,7 @@ def record(root: Path, *recorded: dict[str, Any]) -> None:
 # The measures as RDF, in the terms of the ontology in ../ontology/
 
 ONTOLOGY_IRI = "https://dromologue.ai/ns/sloop#"
-ONTOLOGY_VERSION = "1.4.0"
+ONTOLOGY_VERSION = "1.5.0"
 MEASURE_TERMS = {
     "cycle-time": "CycleTime",
     "change-failure-rate": "ChangeFailureRate",
@@ -2367,6 +2465,17 @@ def turtle(document: dict[str, Any], base: str = "") -> str:
         for key in ("numerator", "denominator"):
             if reading.get(key) is not None:
                 facts.append(f"sloop:{key} {int(reading[key])}")
+        covered = reading.get("covered")
+        if covered:
+            facts.append(f'sloop:coveredFrom "{covered["from"]}"^^xsd:date')
+            facts.append(f'sloop:coveredTo "{covered["to"]}"^^xsd:date')
+            facts.append(f"sloop:coveredDays {int(covered['days'])}")
+        if "complete" in reading:
+            facts.append(f"sloop:complete {'true' if reading['complete'] else 'false'}")
+        to_date = reading.get("to_date")
+        if to_date:
+            facts.append(f'sloop:toDateValue "{to_date["value"]}"^^xsd:decimal')
+            facts.append("sloop:toDateBasis " + json.dumps(to_date["basis"], ensure_ascii=False))
         lines.append(subject + "\n    " + " ;\n    ".join(facts) + " .\n")
     return "\n".join(lines)
 

@@ -122,6 +122,20 @@ discharged, where it is higher.
    `event.withdrawn` is left out of every count; a step recorded after the
    event is marked as backfilled wherever its time is shown.
 
+## Readings to date
+
+A reading that covers only part of its period (`complete` false, schema 1.8.0)
+is shown with the days it covers, marked "to date". A reading with too little
+evidence that carries a `to_date` value shows that value in grey italics with a
+dashed "to date" badge and the phrase that says what it is, such as "22
+deployments in the 4 days measured". It is never compared with the 90 days and
+never drawn on the trend; where both rolling windows hold the same days the
+card says it is too soon to compare. Failed deployment recovery time with no
+failed deployment at all says so rather than showing an empty value. A file
+before 1.8.0 has none of these fields, and the page reads its readings as
+before. The definitions are in [definitions.md](definitions.md), "Readings to
+date".
+
 ## Acceptance criteria
 
 - **AC-DASH-01.** Given a measures folder, the page is written with every one
@@ -149,3 +163,6 @@ discharged, where it is higher.
   marked in the runs table; and a withdrawn step is not shown.
 - **AC-DASH-08.** Given a configuration whose `measured_from` names a day, the
   page counts no event dated before it (AC-PER-02).
+- **AC-DASH-09.** Given a to-date value, the card shows it marked as to date
+  with what it is, and neither the trend nor the 90-day comparison uses it
+  (AC-TODATE-07).

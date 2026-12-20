@@ -308,6 +308,15 @@ sloop:ReadingRule a sh:NodeShape ;
         sh:path sloop:numerator ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ;
         sh:message "A rate's numerator is one whole number."
     ] , [
+        sh:path sloop:coveredDays ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ;
+        sh:message "A reading covers at most one count of whole days."
+    ] , [
+        sh:path sloop:complete ; sh:maxCount 1 ; sh:datatype xsd:boolean ;
+        sh:message "A reading is complete or not, once."
+    ] , [
+        sh:path sloop:toDateValue ; sh:maxCount 1 ; sh:datatype xsd:decimal ;
+        sh:message "A reading has at most one to-date value, a decimal."
+    ] , [
         sh:path sloop:denominator ; sh:maxCount 1 ; sh:datatype xsd:integer ; sh:minInclusive 0 ;
         sh:message "A rate's denominator is one whole number."
     ] .

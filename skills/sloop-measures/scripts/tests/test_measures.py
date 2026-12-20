@@ -1657,3 +1657,128 @@ class MeasuredFrom(unittest.TestCase):
             (folder / "config.json").write_text(json.dumps({"measured_from": "2026-12-09"}), encoding="utf-8")
             _, events = dash.load(folder)
             self.assertEqual([e["ref"] for e in events], ["v3", "v4"])
+
+
+class ToDateReadings(unittest.TestCase):
+    """A reading says how much of its period it covers, and one with too
+    little evidence carries what is known so far, marked as to date."""
+
+    NOW = datetime(2026, 12, 20, 18, tzinfo=timezone.utc)
+    FROM = m.merge(m.DEFAULT_CONFIG, {"measured_from": "2026-12-17",
+                                      "sprints": {"start": "2026-12-17", "length_days": 14}})
+
+    def young(self):
+        """22 deployments over the four days from 17 December."""
+        return [deploy(f"v{i}", f"2026-12-{17 + i % 4:02d}T{8 + i // 4:02d}:00:00Z") for i in range(22)]
+
+    def test_a_reading_says_what_part_of_its_period_it_covers(self):
+        # SPEC: AC-TODATE-01
+        readings, _ = m.compute(as_map(self.young()), self.FROM, OK_SOURCES[:1], self.NOW)
+        sprint = reading(readings, "deployment-frequency", "sprint-2026-12-17")
+        self.assertEqual(sprint["covered"], {"from": "2026-12-17", "to": "2026-12-20", "days": 4})
+        self.assertIs(sprint["complete"], False)
+        self.assertIs(reading(readings, "change-failure-rate", "rolling-30d")["complete"], False)
+        later, _ = m.compute(as_map(self.young()), self.FROM, OK_SOURCES[:1], self.NOW.replace(hour=23))
+        self.assertEqual(reading(later, "deployment-frequency", "sprint-2026-12-17")["covered"]["days"], 4)
+
+    def test_an_ended_month_measured_from_its_start_is_complete(self):
+        # SPEC: AC-TODATE-02
+        events = [deploy("v0", "2026-10-20T00:00:00Z"), deploy("v1", "2026-11-10T00:00:00Z")]
+        readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        november = reading(readings, "deployment-frequency", "2026-11")
+        self.assertIs(november["complete"], True)
+        self.assertEqual(november["covered"], {"from": "2026-11-01", "to": "2026-11-30", "days": 30})
+        self.assertIs(reading(readings, "deployment-frequency", "2026-10")["complete"], False)
+        self.assertIs(reading(readings, "deployment-frequency", "2026-12")["complete"], False)
+
+    def test_deployment_frequency_too_young_to_read_carries_its_count_to_date(self):
+        # SPEC: AC-TODATE-03
+        readings, _ = m.compute(as_map(self.young()), self.FROM, OK_SOURCES[:1], self.NOW)
+        r = reading(readings, "deployment-frequency", "rolling-30d")
+        self.assertEqual((r["value"], r["status"]), (None, "insufficient_evidence"))
+        self.assertEqual(r["to_date"], {"value": 22, "n": 22, "covered_days": 4,
+                                        "basis": "22 deployments in the 4 days measured"})
+
+    def test_recovery_time_with_only_open_failures_carries_their_median_age(self):
+        # SPEC: AC-TODATE-04
+        as_of = datetime(2026, 12, 20, tzinfo=timezone.utc)
+        events = [deploy("v1", "2026-12-18T18:00:00Z"), deploy("v2", "2026-12-19T14:00:00Z"),
+                  failure("check", "v1", "2026-12-18T18:00:00Z", "v1"),
+                  failure("check", "v2", "2026-12-19T14:00:00Z", "v2")]
+        readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], as_of)
+        r = reading(readings, "failed-deployment-recovery-time", "rolling-30d")
+        self.assertEqual((r["value"], r["status"], r["n"]), (None, "insufficient_evidence", 0))
+        self.assertEqual(r["to_date"], {"value": 20.0, "n": 2, "open": 2, "basis": "median age of 2 still open"})
+        with with_minimum("failed-deployment-recovery-time", 5):
+            events.append(simple("failure.recovered", "recovered:v1", "2026-12-19T00:00:00Z", ["v1"], "recorded"))
+            readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], as_of)
+        r = reading(readings, "failed-deployment-recovery-time", "rolling-30d")
+        self.assertEqual(r["to_date"], {"value": 6.0, "n": 1, "basis": "median of 1 so far"})
+
+    def test_a_rate_below_its_minimum_carries_the_percentage_so_far(self):
+        # SPEC: AC-TODATE-05
+        events = [deploy("v1", "2026-12-10T00:00:00Z"), deploy("v2", "2026-12-11T00:00:00Z"),
+                  deploy("v3", "2026-12-12T00:00:00Z"),
+                  failure("rollback", "a1", "2026-12-10T01:00:00Z", "v1"),
+                  failure("rollback", "a2", "2026-12-11T01:00:00Z", "v2")]
+        with with_minimum("change-failure-rate", 5):
+            readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        r = reading(readings, "change-failure-rate", "rolling-30d")
+        self.assertEqual((r["value"], r["status"]), (None, "insufficient_evidence"))
+        self.assertEqual(r["to_date"], {"value": 66.7, "n": 3, "numerator": 2, "denominator": 3,
+                                        "basis": "2 of 3 so far"})
+
+    def test_only_a_reading_with_too_little_evidence_carries_a_to_date_value(self):
+        # SPEC: AC-TODATE-06
+        readings, _ = m.compute(as_map(self.young()), self.FROM, OK_SOURCES[:1], self.NOW)
+        for r in readings:
+            if r["status"] != "insufficient_evidence":
+                self.assertNotIn("to_date", r, (r["measure"], r["period"]))
+        cycle = reading(readings, "cycle-time", "rolling-30d")
+        self.assertEqual(cycle["status"], "no_source")
+        quiet, _ = m.compute({}, m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        self.assertNotIn("to_date", reading(quiet, "failed-deployment-recovery-time", "rolling-30d"))
+
+    def test_no_comparison_reads_a_to_date_value(self):
+        # SPEC: AC-TODATE-07, AC-DASH-09
+        readings, _ = m.compute(as_map(self.young()), self.FROM, OK_SOURCES[:1], self.NOW)
+        document = dashboard_document([], [])
+        document["readings"] = readings
+        page = dash.render(document, self.young())
+        at = page.index('id="m-deployment-frequency"')
+        card = page[at:page.index("<article", at)]
+        self.assertIn('class="value todate">22', card)
+        self.assertIn("to date", card)
+        self.assertIn("22 deployments in the 4 days measured", card)
+        self.assertNotIn("over 90 days", card)
+        self.assertNotIn('class="dot"', card)  # nothing drawn on the trend from it
+        at = page.index('id="m-change-failure-rate"')
+        self.assertIn("Too soon to compare", page[at:page.index("<article", at)])
+        at = page.index('id="m-failed-deployment-recovery-time"')
+        self.assertIn("No failed deployment to recover from", page[at:page.index("<article", at)])
+        for r in readings:
+            if "to_date" in r:
+                self.assertIsNone(r["value"])
+
+    def test_validate_reads_old_and_new_files_and_refuses_a_misplaced_to_date(self):
+        # SPEC: AC-TODATE-08
+        schema = m.load_schema()
+        readings, _ = m.compute(as_map(self.young()), self.FROM, OK_SOURCES[:1], self.NOW)
+        document = dashboard_document([], [])
+        document["readings"] = readings
+        self.assertEqual(m.validate(document, schema, schema), [])
+        old = dashboard_document([], [])
+        old["schema_version"] = "1.7.0"
+        self.assertEqual(m.validate(old, schema, schema), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "measures").mkdir()
+            bad = json.loads(json.dumps(document))
+            ok = next(r for r in bad["readings"] if r["status"] == "ok")
+            ok["to_date"] = {"value": 1, "n": 1, "basis": "1 of 1 so far"}
+            (root / "measures" / "measures.json").write_text(json.dumps(bad), encoding="utf-8")
+            errors = m.validate_all(root)
+        self.assertTrue(any("to_date" in e for e in errors), errors)
+        text = m.turtle({"as_of": "2026-12-20", "readings": readings})
+        self.assertIn("sloop:toDateValue", text)
+        self.assertIn('sloop:coveredFrom "2026-12-17"^^xsd:date', text)
