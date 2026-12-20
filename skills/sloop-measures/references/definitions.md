@@ -90,7 +90,11 @@ an in-progress state to the first production deployment that carries it.
   as `sprint-2026-12-14`. The current month and sprint are read to the as-of
   date. Twelve months and thirteen sprints are kept, none before the first
   deployment in the record, so a young repository has a trend from its second
-  sprint.
+  sprint. When the configuration sets `measured_from` to a day, written
+  YYYY-MM-DD, no reading counts an event dated before it, except the start of
+  a clock (a commit written, an item started) whose clock stops on or after
+  it; the events stay in the store, and the first deployment in the record is
+  the first on or after that day.
 - **Minimum evidence:** 5 items. **Maximum age:** 7 days.
 - **Evidence for:** S-specify-05, tasks small enough to state their own check;
   S-method-05, one change in flight.
@@ -120,6 +124,11 @@ either side of it.
   deployment's sprint to the as-of date's, each sprint runs fourteen days from
   the default start, a sprint's reading names no event file, and every reading
   validates; given a configured start and length, the sprints follow them.
+- **AC-PER-02.** Given `measured_from` set to a day, a deployment, a failure
+  and a release before it are in no reading and no period starts before that
+  day's sprint, while a commit written before it and shipped after it still
+  gives a lead time; given a day not written YYYY-MM-DD, `validate` names the
+  setting; and the dashboard counts no event dated before it.
 - **AC-PR-01.** Given pull requests as the work items, a merged pull request
   started at the earlier of its opening and its first commit and was done at
   its merge; one closed without merging is never done; one outside the

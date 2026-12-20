@@ -370,6 +370,21 @@ from it. Deployment frequency is read per sprint of that length. The installer a
 for both, the first day of a sprint and the cadence in weeks, and writes them
 here; `measures.py init --sprint-start --sprint-days` does the same.
 
+## Where the measures start
+
+A team that adopts the S Loop part way through a repository's life can start
+the measures on the day it did, so the readings and the dashboard show the
+work done under the loop and nothing from before it:
+
+```json
+"measured_from": "2026-12-17"
+```
+
+The events before that day stay in the store, untouched; no reading counts
+them, except a commit written or an item started before the day whose clock
+stops on or after it. Empty, the default, counts the whole record. Set the
+first day of a sprint to the same day if the sprints should start with it.
+
 ## Making every measure readable
 
 A measure reads "no source" until the record it is computed from is set up,

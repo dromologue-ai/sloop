@@ -147,3 +147,5 @@ discharged, where it is higher.
   collected the same day carries none; a run released with no verdict appears
   in the list of open runs with the days it has waited; a backfilled step is
   marked in the runs table; and a withdrawn step is not shown.
+- **AC-DASH-08.** Given a configuration whose `measured_from` names a day, the
+  page counts no event dated before it (AC-PER-02).

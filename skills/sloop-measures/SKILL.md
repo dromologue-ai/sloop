@@ -18,7 +18,7 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.10.0"
+  version: "2.11.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.4.0"
@@ -116,7 +116,9 @@ month, including each S Loop step recorded with `record-step`, so a run can
 be read back step by step with its fixes. Every measure is read for each
 calendar month, each sprint of two weeks (set by `sprints` in the
 configuration) and the rolling 30 and 90 days, so a young repository has a
-trend from its second sprint. `measures.py
+trend from its second sprint. A team that adopted the loop part way through a
+repository's life sets `measured_from` to that day, and nothing before it is
+read. `measures.py
 dashboard --store` draws all of it as one self-contained page, to the
 specification in [`references/dashboard.md`](references/dashboard.md), and
 keeps it in the store as `measures/dashboard.html`, beside the readings; the
