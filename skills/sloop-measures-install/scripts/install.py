@@ -27,6 +27,7 @@ import sys
 import tarfile
 import tempfile
 import urllib.request
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -223,6 +224,25 @@ def repo_root(target: str) -> Path:
     return Path(top)
 
 
+def sprint_line(args: argparse.Namespace) -> str:
+    """The plan's line on sprints: what is set, or the question to ask."""
+    if args.sprint_start:
+        try:
+            datetime.strptime(args.sprint_start, "%Y-%m-%d")
+        except ValueError:
+            raise Refusal("--sprint-start takes a date, YYYY-MM-DD: the first day of any one sprint.")
+    if args.sprint_weeks and args.sprint_days:
+        raise Refusal("Give the sprint length once, with --sprint-weeks or --sprint-days.")
+    if args.sprint_weeks < 0 or args.sprint_days < 0:
+        raise Refusal("A sprint lasts at least one day.")
+    days = args.sprint_days or args.sprint_weeks * 7
+    if args.sprint_start:
+        length = f"{days // 7} weeks" if days and days % 7 == 0 else f"{days} days" if days else "2 weeks"
+        return f"Sprints: {length} each, one starting {args.sprint_start}; every trend on the dashboard is by sprint"
+    return ("Sprints: not set. Ask the team the first day of one of its sprints and how many weeks a sprint "
+            "lasts, and pass --sprint-start and --sprint-weeks; until then the dashboard counts two-week "
+            "sprints from 2024-01-01")
+
 def install(args: argparse.Namespace) -> list[str]:
     root = repo_root(args.target)
     if sys.version_info < (3, 10):
@@ -265,9 +285,10 @@ def install(args: argparse.Namespace) -> list[str]:
                            if args.obligation_check else
                            "read from the release handovers; name the CI check that encodes each obligation "
                            "with --obligation-check where there are none"),
-        "Sprints: " + (f"{args.sprint_days or 14} days" + (f", one starting {args.sprint_start}" if args.sprint_start else
-                       ", counted from 2024-01-01; pass --sprint-start with the first day of one of your sprints")),
+        sprint_line(args),
     ]
+    if args.sprint_weeks:
+        args.sprint_days = args.sprint_weeks * 7
     stages = {}
     for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
         source = getattr(args, f"{stage}_source") or "none"
@@ -379,7 +400,8 @@ def main(argv: list[str] | None = None) -> int:
                             help=f"how the record shows that {meaning} (default: not set up)")
         parser.add_argument(f"--{stage}-tag-pattern", default="", help=f"the tags that mark that {meaning}")
     parser.add_argument("--sprint-start", default="", help="the first day of any one sprint, YYYY-MM-DD")
-    parser.add_argument("--sprint-days", type=int, default=0, help="days in a sprint (default 14)")
+    parser.add_argument("--sprint-weeks", type=int, default=0, help="weeks in a sprint, the team's cadence (default 2)")
+    parser.add_argument("--sprint-days", type=int, default=0, help="days in a sprint, where it is not whole weeks")
     parser.add_argument("--obligation-check", action="append", default=[],
                         help="a CI check that encodes one selected obligation; repeat for more")
     parser.add_argument("--ci", choices=["none", "github"], default="", help="write the nightly job for this CI")

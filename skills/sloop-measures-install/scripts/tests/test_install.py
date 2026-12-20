@@ -215,5 +215,27 @@ class EveryMeasureReadable(unittest.TestCase):
         self.assertEqual(config["stages"]["customer"]["source"], "releases")
         self.assertEqual(config["obligations"], {"source": "checks", "names": ["policy", "licences"]})
         self.assertEqual(config["sprints"], {"start": "2026-01-05", "length_days": 14})
-        self.assertIn("Sprints: 14 days, one starting 2026-01-05", output)
+        self.assertIn("Sprints: 2 weeks each, one starting 2026-01-05", output)
         self.assertIn("each pull request is the work item", output)
+
+
+class SprintCadence(unittest.TestCase):
+    def test_the_plan_asks_for_the_sprints_and_the_install_writes_them(self):
+        # SPEC: AC-INST-10
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            repo.commit("Add step 1", "2026-12-01T08:00:00Z")
+            repo.tag("v1.0.0", "2026-12-01T12:00:00Z")
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none", "--plan")
+            self.assertEqual(code, 0, output)
+            self.assertIn("Ask the team the first day of one of its sprints and how many weeks a sprint lasts", output)
+            for bad in (["--sprint-start", "5 January"], ["--sprint-start", "2026-01-05", "--sprint-weeks", "3", "--sprint-days", "21"]):
+                code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none", *bad)
+                self.assertNotEqual(code, 0, output)
+                self.assertFalse((repo.path / "measures" / "config.json").exists())
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none",
+                               "--sprint-start", "2026-01-07", "--sprint-weeks", "3")
+            self.assertEqual(code, 0, output)
+            config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["sprints"], {"start": "2026-01-07", "length_days": 21})
+        self.assertIn("Sprints: 3 weeks each, one starting 2026-01-07", output)
