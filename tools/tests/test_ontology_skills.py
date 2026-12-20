@@ -48,7 +48,7 @@ class OntologySkillsTest(unittest.TestCase):
 
     def run_tool(self, fetch, *args):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(tool, "fetch", fetch), redirect_stdout(out), redirect_stderr(err):
+        with mock.patch.object(tool, "fetch", fetch), mock.patch.object(tool.time, "sleep"), redirect_stdout(out), redirect_stderr(err):
             code = tool.main(list(args))
         return code, out.getvalue() + err.getvalue()
 
@@ -94,6 +94,18 @@ class OntologySkillsTest(unittest.TestCase):
             raise tool.urllib.error.URLError("no network")
         self.assertEqual(self.run_tool(offline)[0], 1)
         self.assertEqual(self.run_tool(offline, "--if-online")[0], 0)
+
+    def test_a_server_error_is_tried_again(self):
+        calls = []
+
+        def flaky(request, timeout):
+            calls.append(request.full_url)
+            if len(calls) < 3:
+                raise tool.urllib.error.HTTPError(request.full_url, 500, "error", {}, None)
+            return io.BytesIO(b"ok")
+        with mock.patch.object(tool.urllib.request, "urlopen", flaky), mock.patch.object(tool.time, "sleep"):
+            self.assertEqual(tool.fetch("https://example.invalid/x"), b"ok")
+        self.assertEqual(len(calls), 3)
 
 
 if __name__ == "__main__":
