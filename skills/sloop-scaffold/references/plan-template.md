@@ -107,6 +107,23 @@
 
 ---
 
+## The Oracle
+
+> Every check the change will be judged by, stood up before the behaviour is
+> specified. For each check, list every kind of input it reads and the defect
+> planted in each, and record that it went red. One planted defect for the whole
+> check shows only that the check can fail on the input the builder thought of.
+> A gate with a floor names the kind of run that enforces it, and its threshold
+> was measured there. The reviewer at Ship checks this list against what each
+> check actually reads.
+
+| Check | Input it reads | Defect planted | Went red (date, output) | Threshold, measured on |
+|-------|----------------|----------------|-------------------------|------------------------|
+| [check] | [input 1, e.g. the style sheet] | [defect] | [ ] | [none] |
+| [check] | [input 2, e.g. the page's script] | [defect] | [ ] | [none] |
+
+---
+
 ## Constitution Check (GATE)
 
 > Must pass before implementation begins. Re-check after any material design change.

@@ -11,10 +11,10 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.3.0"
+  ontology-version: "1.4.0"
   skill-o: "1.2"
 ---
 
@@ -72,6 +72,12 @@ team's usual review.
    of the first day of one sprint, past or future, and the cadence, how many
    weeks each sprint lasts. A team that does not work in sprints picks a date
    to count from and two weeks.
+
+   Ask before putting the measures on the default branch. The plan keeps them
+   on a branch of their own, `measures`, in the same repository, because the
+   nightly job pushes every day and most default branches are protected. Only
+   where the team says the job may push to the default branch, add
+   `--store-on-default-branch`.
 3. **Install.** Run the same command without `--plan`, adding any answers as
    flags: `--version-source tags --version-tag-pattern 'v*'`,
    `--customer-source recorded` or `--customer-source releases`,
@@ -118,8 +124,10 @@ network that cannot reach GitHub.
 | `.gitignore` | one line, `.env`, so local credentials stay out of commits |
 | `.github/workflows/measures.yml` | the nightly collection, on GitHub only |
 
-The measures file itself, `measures/measures.json`, is written by the first
-nightly run on the default branch, not by the installer.
+The measures file itself, `measures/measures.json`, and the dashboard page,
+`measures/dashboard.html`, are written by the first nightly run on the
+`measures` branch (or the default branch, where the team asked for that), not
+by the installer.
 
 ## The ontology
 
@@ -178,6 +186,12 @@ tracker that is neither GitHub-hosted nor none; for GitHub Issues and pull
 requests it shows the derived address instead. Given `--browse-url`, the
 configuration holds it as `work_items.browse_url`, and one without `https://`
 or exactly one placeholder is refused before anything is written.
+
+**AC-INST-12.** The plan says the measures will be kept on a branch of their
+own, `measures`, in the same repository, and asks before using the default
+branch instead; the configuration names `measures` as `store.branch`, or the
+default branch when given `--store-on-default-branch`, and the next steps say
+where the nightly job keeps the readings and the page.
 
 ## References
 

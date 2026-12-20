@@ -13,10 +13,10 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.3.2"
+  version: "2.4.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.3.0"
+  ontology-version: "1.4.0"
   skill-o: "1.2"
 ---
 
@@ -77,7 +77,7 @@ fixed.
 **Kept in the repository, and recorded.** The step's artefact is committed in
 the repository the change is made in, never kept only in a chat or a document
 elsewhere. Once every selected check has been seen red, record the step with
-`measures.py record-step --change <id> --step scaffold` (see
+`measures.py record-step --change <id> --step scaffold` as it ends, not afterwards from memory; a step recorded later gives `--at` and `--reason` and is marked as backfilled, and a wrong one is withdrawn with `--withdraw`, never edited (see
 [`../sloop-method/SKILL.md`](../sloop-method/SKILL.md)).
 
 ## Principles
@@ -170,13 +170,20 @@ in the suite before the behaviour is specified, and each is shown to go red on a
 seeded violation.**
 - *Gate:* the harness runs, a seeded violation of the contract turns it red,
   each selected obligation's check turns red on a seeded violation of that
-  obligation, and the empty skeleton is green with the seeds removed. For a
-  codified policy the check is its rule, and the seeded violations are the
-  test inputs kept beside the rule.
-- *Read off:* the suite, and the record of the seeded run.
+  obligation, and the empty skeleton is green with the seeds removed. Each
+  check lists the kinds of input it reads, and is shown red by one planted
+  defect for each of them, not one in total. A gate with a floor or a
+  baseline names the kind of run that enforces it (the default branch, a pull
+  request or a release), and its threshold was measured on that kind of run.
+  For a codified policy the check is its rule, and the seeded violations are
+  the test inputs kept beside the rule.
+- *Read off:* the suite, the oracle's list of inputs in the plan, and the
+  record of the seeded run.
 - *Rests on:* principle 1.
 - Which of these checks has anybody actually seen fail?
 - Which obligation is listed but not encoded, and would the harness notice?
+- Which input does this check read that no planted defect has touched?
+- Where was this floor measured, and is that the run that will enforce it?
 
 **S-scaffold-06. The obligation checks run from the first commit and are
 permitted to fail through development; what gates the step is the harness proven
@@ -296,6 +303,23 @@ with its identified interfaces and seams; wire the coverage check
 (`tests/traceability.<ext>`) and any architectural fitness functions into the
 normal suite; encode every selected obligation as a check carrying its
 `// OBLIGATION:` marker; and prove each of them can fail.
+
+**Show a check red for each input it guards.** A check is shown red once for
+each kind of input it reads, not once in total. A check that the README's
+pictures match the page, for example, reads the page's style sheet and its
+script: a defect planted in the style sheet alone shows nothing about the
+script, which is where most of what the pictures show comes from. The plan's
+oracle table lists, for each check, the inputs it reads and the defect planted
+in each; the reviewer at Ship checks that list against what the check reads
+(S-ship-09).
+
+**Take a threshold from where it is enforced.** A gate with a floor or a
+baseline, such as a security scanner's minimum score or a coverage floor, is
+measured on the kind of run that enforces it: the default branch, a pull
+request or a release. The same scanner can score some checks differently on a
+pull request and on the default branch, so a floor set from one fails the
+other. The obligations file records where each threshold was measured, and a
+threshold is raised only from a measured result on that kind of run.
 
 The coverage check parses the specification for every requirement, criterion or
 contract, scans the test files for `// SPEC:` and `// CONTRACT:` markers, fails

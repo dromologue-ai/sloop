@@ -23,6 +23,8 @@ jobs:
         run: python3 -m unittest discover -s skills/sloop-measures/scripts/tests -v
       - name: Test the installer
         run: python3 -m unittest discover -s skills/sloop-measures-install/scripts/tests -v
+      - name: Check Ship's example release workflow is the one this repository uses
+        run: cmp .github/workflows/release.yml skills/sloop-ship/references/release-workflow.yml
       - name: Check the JSON references parse
         run: |
           python3 -m json.tool skills/sloop-measures/references/measures.schema.json > /dev/null
@@ -34,6 +36,8 @@ jobs:
           python3 skills/sloop-measures/scripts/measures.py --local validate
           python3 skills/sloop-measures/scripts/measures.py --local dashboard --out "$RUNNER_TEMP/measures.html"
           grep -q "The ten measures" "$RUNNER_TEMP/measures.html"
+          python3 skills/sloop-measures/scripts/measures.py --local dashboard --store
+          grep -q "Last collected" measures/dashboard.html
       - name: Check every SPEC marker names a written criterion
         run: |
           python3 - <<'PY'

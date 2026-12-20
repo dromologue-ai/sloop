@@ -132,7 +132,7 @@
             "work_item.started", "work_item.done", "deployment.succeeded", "deployment.unplanned",
             "deployment.checked", "change.committed", "failure.attributed", "failure.recovered",
             "incident.opened", "incident.resolved", "obligation.discharged", "obligation.outstanding",
-            "version.released", "customer.released", "loop.step"
+            "version.released", "customer.released", "loop.step", "event.withdrawn"
           ]
         },
         "at": { "$ref": "#/$defs/time" },
@@ -140,7 +140,12 @@
         "ref": { "type": "string", "pattern": "^[A-Za-z0-9._/:@+-]+$" },
         "sha": { "type": "string", "pattern": "^[0-9a-f]{0,40}$" },
         "kind": { "type": "string", "enum": ["revert", "hotfix", "rollback", "incident", "check", "passed", "failed", "version", "customer", "scope", "scaffold", "specify", "build", "review", "fix", "release", "verdict"] },
-        "links": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._/:@+-]+$" } }
+        "links": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._/:@+-]+$" } },
+        "recorded_at": { "$ref": "#/$defs/time", "description": "When a loop step was recorded, beside when it ended (at)." },
+        "backfilled": { "type": "boolean", "description": "A loop step recorded more than five minutes after it ended." },
+        "reason": { "type": "string", "pattern": "^[A-Za-z0-9._/:@+-]{1,80}$", "description": "Why a step was backfilled or an event withdrawn: a short reference, never a sentence." },
+        "branch": { "type": "string", "pattern": "^[A-Za-z0-9._/:@+-]+$", "description": "The branch a loop step was recorded from." },
+        "claims": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._/:@+-]+$" }, "description": "At scope, the identifiers the run takes: requirement and task numbers and the planned version." }
       }
     }
   }

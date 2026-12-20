@@ -11,14 +11,22 @@ measures/measures.json and one event file a month under measures/events/.
 Python 3.10 or later, standard library only. Run `measures.py --help`.
 
 There is one set of measures for a repository, and it lives in that
-repository, on its remote. Every command fetches the remote's default branch,
-or the branch named in `store.branch`, works on its copy in a temporary
-worktree, and pushes any update straight back, so nobody keeps a private copy,
-and no other repository or service keeps one, that disagrees with the
-repository's own. `--local` works on the current checkout instead.
+repository, on its remote, on a branch of its own (`measures`, or the branch
+named in `store.branch`; the default branch only where a team asked for it).
+Every command fetches that branch, works on its copy in a temporary worktree,
+and pushes any update straight back, so nobody keeps a private copy, and no
+other repository or service keeps one, that disagrees with the repository's
+own. `--local` works on the current checkout instead.
+
+The step record is the one source written by hand, so `record-step` guards it:
+a scope step claims the run's identifiers and a claim held by another open run
+is refused; every step keeps when it was recorded and a late one is marked as
+backfilled with its reason; and a wrong event is withdrawn, never edited.
 
 A measurement never blocks: `collect`, `status` and the record commands exit 0
-whatever the readings are. Only `validate` fails, and only on an invalid file.
+whatever the readings are. `validate` fails only on an invalid or clashing
+store, and a record command exits 1 only when it refuses its input: a claim
+another run holds, or an event that cannot be withdrawn.
 """
 
 from __future__ import annotations
@@ -41,8 +49,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.8.0"
-SCHEMA_VERSION = "1.6.0"
+GENERATOR_VERSION = "0.9.0"
+SCHEMA_VERSION = "1.7.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
     "https://raw.githubusercontent.com/dromologue-ai/sloop/main/"
@@ -53,6 +61,7 @@ SCHEMA_PATH = Path(__file__).resolve().parent.parent / "references" / "measures.
 MEASURES_DIR = "measures"
 CONFIG_FILE = "config.json"
 OUTPUT_FILE = "measures.json"
+DASHBOARD_FILE = "dashboard.html"
 EVENTS_DIR = "events"
 MONTHS_REPORTED = 12
 SPRINTS_REPORTED = 13
@@ -312,6 +321,18 @@ STAGE_EVENTS = {"version": "version.released", "customer": "customer.released"}
 # fixes included, can be read back from the repository it changed.
 LOOP_STEPS = ("scope", "scaffold", "specify", "build", "review", "fix", "release", "verdict")
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+# A step recorded this long after it ended is a backfill, and says why.
+BACKFILL_GRACE = timedelta(minutes=5)
+# Readings older than this are flagged: the scheduled collection has not run.
+STALE_AFTER = timedelta(days=2)
+# Where the store is kept unless a team asks for the default branch.
+DEFAULT_STORE_BRANCH = "measures"
+# A reason is a short reference, never a sentence: the record holds no free text.
+REASON_PATTERN = re.compile(r"^[A-Za-z0-9._/:@+-]{1,80}$")
+
+
+class Refused(Exception):
+    """A record command refused its input after reading the store; exits 1."""
 
 
 class SourceError(Exception):
@@ -1706,6 +1727,7 @@ def collect(
 
     # Everything derived from git and the handovers is rebuilt from scratch on each run.
     events = {k: v for k, v in events.items() if v["source"] not in REBUILT}
+    view = live_events(events)  # what a reading may count: nothing withdrawn
     projects = key_reader(config, root)
     deploy = config["deployments"]
     source_name = deploy["source"]
@@ -1719,7 +1741,7 @@ def collect(
         elif source_name == "recorded":
             raw = [
                 {"ref": e["ref"], "at": parse_time(e["at"]), "sha": e.get("sha", "")}
-                for e in events.values()
+                for e in view.values()
                 if e["type"] == "deployment.succeeded" and e["source"] == "recorded"
             ]
         else:
@@ -1746,7 +1768,7 @@ def collect(
         state = {"id": f"{stage}_releases", "adapter": settings["source"], "status": "ok",
                  "last_sync": fmt_time(as_of)}
         try:
-            releases = stage_releases(root, stage, settings, events, known, checks_http)
+            releases = stage_releases(root, stage, settings, view, known, checks_http)
         except SourceError as error:
             state.update(status=error.status, detail=error.detail)
             releases = []
@@ -1846,17 +1868,17 @@ def collect(
                             "last_sync": state["last_sync"]})
 
     if "failed_checks" in config["failures"]["sources"]:
-        for event in failures_from_checks(events, linked):
+        for event in failures_from_checks(live_events(events), linked):
             events[event["id"]] = event
 
-    incidents = [e for e in events.values() if e["type"] == "incident.opened"]
-    resolved = {e["ref"]: e["at"] for e in events.values() if e["type"] == "incident.resolved"}
+    incidents = [e for e in live_events(events).values() if e["type"] == "incident.opened"]
+    resolved = {e["ref"]: e["at"] for e in live_events(events).values() if e["type"] == "incident.resolved"}
     for event in failures_from_incidents(
         incidents, linked, config["failures"]["attribution_window_days"], resolved
     ):
         events[event["id"]] = event
 
-    readings, quality = compute(events, config, sources, as_of)
+    readings, quality = compute(live_events(events), config, sources, as_of)
     for problem in config_errors(config):
         print(f"measures: {problem}; left out of the measures file", file=sys.stderr)
     ticket_address = tracker_block(root, config)
@@ -1888,8 +1910,9 @@ def comparable(document: dict[str, Any] | None) -> str:
     if document is None:
         return ""
     copy = json.loads(json.dumps(document))
-    for key in ("generated_at", "as_of"):
-        copy.pop(key, None)
+    # as_of stays: a collection on a new day rewrites the file, so its time is
+    # the time of the last collection and a stalled schedule shows.
+    copy.pop("generated_at", None)
     for source in copy.get("sources", []):
         source.pop("last_sync", None)
         source.pop("cursor", None)
@@ -1977,7 +2000,42 @@ def validate_all(root: Path) -> list[str]:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if line.strip():
                 errors.extend(validate(json.loads(line), event_schema, schema, f"{path.name}:{number}"))
-    return errors
+    return errors + event_clashes(root)
+
+
+def event_clashes(root: Path) -> list[str]:
+    """What the schema cannot see: one identifier on two lines, one step of a
+    change recorded from two branches, and one claim held by two open runs.
+    The store is never edited by hand, so these are read as the files stand."""
+    clashes: list[str] = []
+    seen: dict[str, str] = {}
+    for path in sorted((root / MEASURES_DIR / EVENTS_DIR).glob("*.jsonl")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            ident = json.loads(line).get("id", "")
+            where = f"{path.name}:{number}"
+            if ident in seen:
+                clashes.append(f"{where}: duplicate event id {ident}, first at {seen[ident]}")
+            else:
+                seen[ident] = where
+    events = live_events(load_events(root))
+    branches: dict[tuple[str, str], set[str]] = {}
+    for event in events.values():
+        if event["type"] == "loop.step" and event.get("branch"):
+            branches.setdefault((event["ref"], event["kind"]), set()).add(event["branch"])
+    for (change, kind), found in sorted(branches.items()):
+        if len(found) > 1:
+            clashes.append(f"change {change}: {kind} recorded from branches {', '.join(sorted(found))}")
+    holders: dict[str, list[str]] = {}
+    for change, run in run_states(events).items():
+        if run["open"]:
+            for claim in run["claims"]:
+                holders.setdefault(claim, []).append(change)
+    for claim, changes in sorted(holders.items()):
+        if len(changes) > 1:
+            clashes.append(f"{claim} claimed by open runs {', '.join(sorted(changes))}")
+    return clashes
 
 
 # --------------------------------------------------------------------------
@@ -2031,18 +2089,41 @@ def status_report(root: Path) -> tuple[list[str], dict[str, Any]]:
         )
     if quality.get("failures_unrecovered"):
         lines.append(f"{quality['failures_unrecovered']} failed deployments have no recovery recorded.")
-    runs = loop_runs(load_events(root))
+    lines.insert(1, f"Last collected {document['generated_at']}, {age_words(age)} ago.")
+    summary["stale"] = age > STALE_AFTER.total_seconds()
+    if summary["stale"]:
+        lines.insert(2, f"Stale: the readings were last collected {age_words(age)} ago, more than two days; "
+                        "the scheduled collection may not have run.")
+    events = live_events(load_events(root))
+    runs = loop_runs(events)
     summary["runs"] = {}
     for change, steps in runs.items():
         kinds = [s["kind"] for s in steps]
         fixes = kinds.count("fix")
         done = "verdict" in kinds
+        backfilled = len([s for s in steps if s.get("backfilled")])
         lines.append(
             f"S Loop run {change}: {len(steps)} steps, {fixes} fixes, "
-            f"{'closed by its verdict' if done else 'last step ' + kinds[-1]} ({steps[0]['at']} to {steps[-1]['at']})."
+            f"{'closed by its verdict' if done else 'last step ' + kinds[-1]} ({steps[0]['at']} to {steps[-1]['at']})"
+            + (f"; {backfilled} backfilled." if backfilled else ".")
         )
-        summary["runs"][change] = {"steps": kinds, "fixes": fixes, "closed": done}
+        summary["runs"][change] = {"steps": kinds, "fixes": fixes, "closed": done, "backfilled": backfilled}
+    for change, run in run_states(events).items():
+        if run["released"] and not run["closed"]:
+            waited = (now - parse_time(run["released"])).total_seconds()
+            lines.append(f"Released with no verdict: run {change}, released {run['released']}, "
+                         f"waiting {age_words(waited)}.")
+            summary["runs"][change]["waiting_seconds"] = int(waited)
     return lines, summary
+
+
+def age_words(seconds: float) -> str:
+    """An age in whole days from a day on, in whole hours below."""
+    days = int(seconds // 86400)
+    if days >= 1:
+        return f"{days} day{'s' if days > 1 else ''}"
+    hours = int(seconds // 3600)
+    return f"{hours} hour{'s' if hours != 1 else ''}"
 
 
 # What a rate's numerator and denominator count, for the status report.
@@ -2070,10 +2151,15 @@ def shown_value(definition: dict[str, Any], reading: dict[str, Any]) -> str:
 # Recording events from a pipeline or by hand
 
 
-def step_event(change: str, step: str, at: datetime, sha: str = "", links: list[str] | None = None) -> dict[str, Any]:
+def step_event(change: str, step: str, at: datetime, sha: str = "", links: list[str] | None = None,
+               branch: str = "", claims: list[str] | None = None, recorded: datetime | None = None,
+               reason: str = "") -> dict[str, Any]:
     """One step of an S Loop run. A run is read back as every step recorded
     against its change, in time order; a fix is a step of its own, linked to
-    the finding or failed check it answers."""
+    the finding or failed check it answers. A scope step carries the
+    identifiers the run claims; every step keeps the branch it was recorded
+    from and when it was recorded, and one recorded well after it ended is
+    marked as backfilled, with its reason."""
     linked = sorted(set(links or []))
     # Two fixes made in one commit share a time; the findings they answer keep them apart.
     ident = f"step:{change}:{step}:{fmt_time(at)}" + (":" + "+".join(linked) if linked else "")
@@ -2088,7 +2174,86 @@ def step_event(change: str, step: str, at: datetime, sha: str = "", links: list[
     }
     if sha:
         event["sha"] = sha
+    if branch:
+        event["branch"] = branch
+    if claims:
+        event["claims"] = sorted(set(claims))
+    if recorded is not None:
+        event["recorded_at"] = fmt_time(recorded)
+        if recorded - at > BACKFILL_GRACE:
+            event["backfilled"] = True
+            event["reason"] = reason
     return event
+
+
+def live_events(events: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The events a reading may count: none withdrawn, and no withdrawal."""
+    withdrawn = {e["ref"] for e in events.values() if e["type"] == "event.withdrawn"}
+    return {k: e for k, e in events.items() if e["type"] != "event.withdrawn" and k not in withdrawn}
+
+
+def run_states(events: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Each run's owner, claims and whether it is open: open from its scope
+    step until its verdict. Read from live events only."""
+    runs: dict[str, dict[str, Any]] = {}
+    for change, steps in loop_runs(events).items():
+        scopes = [s for s in steps if s["kind"] == "scope"]
+        releases = [s["at"] for s in steps if s["kind"] == "release"]
+        closed = any(s["kind"] == "verdict" for s in steps)
+        runs[change] = {
+            "branch": scopes[0].get("branch", "") if scopes else "",
+            "scoped": scopes[0]["at"] if scopes else "",
+            "claims": sorted({c for s in scopes for c in s.get("claims", [])}),
+            "released": max(releases) if releases else "",
+            "closed": closed,
+            "open": bool(scopes) and not closed,
+        }
+    return runs
+
+
+def claim_refusal(events: dict[str, dict[str, Any]], change: str, branch: str, claims: list[str]) -> str:
+    """Why a scope step may not take its identifiers, or nothing. A change
+    number names one run; any other claim is held while its run is open."""
+    runs = run_states(live_events(events))
+    mine = runs.get(change)
+    if mine and mine["branch"] and branch and mine["branch"] != branch:
+        return (f"change {change} is already claimed by the run on branch {mine['branch']}"
+                f" (scoped {mine['scoped']}); take the next free change number")
+    for other, run in runs.items():
+        if other == change or not run["open"]:
+            continue
+        held = sorted(set(claims) & set(run["claims"]))
+        if held:
+            on = f" on branch {run['branch']}" if run["branch"] else ""
+            return (f"{', '.join(held)} {'is' if len(held) == 1 else 'are'} already claimed by the open run of "
+                    f"change {other}{on} (scoped {run['scoped']}); take the next free number")
+    return ""
+
+
+def current_branch(root: Path) -> str:
+    """The branch a step is recorded from: the checkout's, or the CI's."""
+    try:
+        name = git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    except SourceError:
+        name = ""
+    if name in ("", "HEAD"):
+        name = os.environ.get("GITHUB_HEAD_REF") or os.environ.get("GITHUB_REF_NAME") or ""
+    return name if REF_PATTERN.match(name or "-") and name else ""
+
+
+def withdrawal(events: dict[str, dict[str, Any]], ident: str, reason: str, at: datetime) -> dict[str, Any]:
+    """The event that withdraws a recorded one. Nothing is deleted: both stay."""
+    target = events.get(ident)
+    if target is None:
+        raise Refused(f"no event {ident} in the store")
+    if target["type"] == "event.withdrawn":
+        raise Refused(f"{ident} is itself a withdrawal; record the event again instead")
+    if target["source"] != "recorded":
+        raise Refused(f"{ident} was read from {target['source']}: correct it at its source and collect again")
+    if f"withdrawn:{ident}" in events:
+        raise Refused(f"{ident} is already withdrawn")
+    return {"id": f"withdrawn:{ident}", "type": "event.withdrawn", "at": fmt_time(at), "source": "recorded",
+            "ref": ident, "reason": reason, "links": []}
 
 
 def loop_runs(events: dict[str, dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -2112,7 +2277,7 @@ def record(root: Path, *recorded: dict[str, Any]) -> None:
 # The measures as RDF, in the terms of the ontology in ../ontology/
 
 ONTOLOGY_IRI = "https://dromologue.ai/ns/sloop#"
-ONTOLOGY_VERSION = "1.3.0"
+ONTOLOGY_VERSION = "1.4.0"
 MEASURE_TERMS = {
     "cycle-time": "CycleTime",
     "change-failure-rate": "ChangeFailureRate",
@@ -2289,8 +2454,8 @@ def init(root: Path, args: argparse.Namespace, ignore: bool = True) -> list[str]
                 settings["handover_glob"] = args.handover_glob or config["deployments"]["handover_glob"]
             if source == "tags" and not settings["tag_pattern"]:
                 raise SystemExit(f"--{stage}-source tags needs --{stage}-tag-pattern.")
-        if getattr(args, "branch", ""):
-            config["store"]["branch"] = args.branch
+        on_default = getattr(args, "store_on_default_branch", False)
+        config["store"]["branch"] = "" if on_default else (getattr(args, "branch", "") or DEFAULT_STORE_BRANCH)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         done.append(f"Wrote {path.relative_to(root)}.")
@@ -2345,12 +2510,28 @@ class Store:
         self._worktree: Path | None = None
 
     def resolve_branch(self) -> str:
+        """--branch, else the checkout's own setting, else a store kept on
+        the `measures` branch, else the default branch, where stores made
+        before 2.10.0 live."""
         if self.branch:
             return self.branch
-        configured = load_config(self.root).get("store", {}).get("branch")
-        if configured:
-            return configured
+        path = self.root / MEASURES_DIR / CONFIG_FILE
+        if path.exists():
+            store = json.loads(path.read_text(encoding="utf-8")).get("store", {})
+            if store.get("branch"):
+                return store["branch"]
+        if self.holds_store(DEFAULT_STORE_BRANCH):
+            return DEFAULT_STORE_BRANCH
         return self.default_branch()
+
+    def holds_store(self, branch: str) -> bool:
+        """Whether the remote's branch holds a measures store set up to live there."""
+        try:
+            git(self.root, "fetch", "--quiet", self.remote, f"+refs/heads/{branch}:{self.tracking(branch)}")
+            config = json.loads(git(self.root, "show", f"{self.tracking(branch)}:{MEASURES_DIR}/{CONFIG_FILE}"))
+        except (SourceError, ValueError):
+            return False
+        return config.get("store", {}).get("branch") == branch
 
     def default_branch(self) -> str:
         try:
@@ -2387,6 +2568,12 @@ class Store:
         start = self.tracking() if self.exists else self.empty_commit()
         git(self.root, "worktree", "add", "--detach", "--force", str(self._worktree), start)
         self.path = self._worktree
+        # A store on a branch of its own takes the configuration the team committed
+        # with the skill, the first time it is saved.
+        mine, theirs = self.path / MEASURES_DIR / CONFIG_FILE, self.root / MEASURES_DIR / CONFIG_FILE
+        if self.branch != self.default and not mine.exists() and theirs.exists():
+            mine.parent.mkdir(parents=True, exist_ok=True)
+            mine.write_text(theirs.read_text(encoding="utf-8"), encoding="utf-8")
         return self
 
     def tracking(self, branch: str = "") -> str:
@@ -2462,6 +2649,14 @@ class PushRejected(Exception):
     pass
 
 
+def has_remote(root: Path, remote: str) -> bool:
+    try:
+        git(root, "remote", "get-url", remote)
+        return True
+    except SourceError:
+        return False
+
+
 def with_store(args: argparse.Namespace, root: Path, work: Callable[[Store], str], writes: bool, message: str) -> int:
     """Run `work` against the shared store, saving and retrying when it writes."""
     store = Store(root, local=args.local, remote=args.remote, branch=args.branch)
@@ -2484,14 +2679,17 @@ def with_store(args: argparse.Namespace, root: Path, work: Callable[[Store], str
             return 0
         print(
             f"Not saved: the remote refused the update {PUSH_ATTEMPTS} times ({refusal}). "
-            "Where the branch is protected, set store.branch in measures/config.json "
-            "to a branch the job may push to.",
+            "Where the branch is protected, keep the store on a branch of its own: "
+            "measures.py move-store.",
             file=sys.stderr,
         )
         return 0
     except SourceError as error:
         print(f"Not done: {error.detail}", file=sys.stderr)
         return 0
+    except Refused as refusal:
+        print(f"Refused: {refusal}", file=sys.stderr)
+        return 1
     finally:
         store.close()
 
@@ -2540,6 +2738,8 @@ def main(argv: list[str] | None = None) -> int:
         p_init.add_argument(f"--{stage}-source", choices=["none", "tags", "releases", "recorded", "handovers"], default="none",
                             help=f"how the record shows that {meaning}")
         p_init.add_argument(f"--{stage}-tag-pattern", default="", help=f"the tags that mark that {meaning}")
+    p_init.add_argument("--store-on-default-branch", action="store_true",
+                        help="keep the measures on the default branch, not on a branch of their own (needs pushes to it)")
     p_init.add_argument("--force", action="store_true")
 
     p_collect = commands.add_parser("collect", help="read every source and update the shared measures")
@@ -2551,7 +2751,9 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("validate", help="check the shared measures file and events against the schema")
 
     p_dash = commands.add_parser("dashboard", help="write the measures dashboard as one self-contained HTML page")
-    p_dash.add_argument("--out", required=True, help="the file to write, such as site/measures.html")
+    p_dash.add_argument("--out", default="", help="the file to write, such as site/measures.html")
+    p_dash.add_argument("--store", action="store_true",
+                        help="write the page into the store, as measures/dashboard.html beside measures.json, and push it")
     p_dash.add_argument("--title", default="", help="the page's title (default: Delivery measures)")
 
     p_dep = commands.add_parser("record-deployment", help="record a production deployment as it happens")
@@ -2591,12 +2793,24 @@ def main(argv: list[str] | None = None) -> int:
 
     p_step = commands.add_parser("record-step",
                                  help="record one step of an S Loop run, a fix included, against its change")
-    p_step.add_argument("--change", required=True, help="the change's identifier, such as its record's number")
-    p_step.add_argument("--step", required=True, choices=list(LOOP_STEPS))
+    p_step.add_argument("--change", default="", help="the change's identifier, such as its record's number")
+    p_step.add_argument("--step", default="", choices=["", *LOOP_STEPS])
+    p_step.add_argument("--claim", action="append", default=[],
+                        help="at scope, an identifier the run takes: a requirement or task number or the planned"
+                             " version; repeat for more")
+    p_step.add_argument("--from-branch", default="", help="the branch the run works on (default: this checkout's)")
+    p_step.add_argument("--reason", default="",
+                        help="why a step is recorded late, or withdrawn: a short reference with no spaces")
+    p_step.add_argument("--withdraw", default="", metavar="EVENT_ID",
+                        help="withdraw a recorded event, keeping it in the record; needs --reason")
     p_step.add_argument("--sha", default="", help="the commit the step produced, if any")
     p_step.add_argument("--link", action="append", default=[],
                         help="a related identifier: a finding, a failed check run, a pull request or a version; repeat for more")
     p_step.add_argument("--at", default="", help="ISO 8601 time; default now")
+
+    p_move = commands.add_parser("move-store",
+                                 help="copy a store kept on the default branch to a branch of its own")
+    p_move.add_argument("--to", default=DEFAULT_STORE_BRANCH, help="the branch to keep it on (default: measures)")
 
     p_rdf = commands.add_parser("rdf", help="print the shared measures as Turtle, in the measures ontology's terms")
     p_rdf.add_argument("--base", default="", help="IRI under which the readings are named")
@@ -2608,10 +2822,16 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(args.root).resolve()
 
     if args.command == "init":
-        if args.branch and not args.local:
-            # The measures are kept on a branch of their own, so their configuration is kept there too.
-            return with_store(args, root, lambda store: "\n".join(init(store.path, args, ignore=False)),
-                              writes=True, message="measures: configure the measures")
+        if args.branch and args.store_on_default_branch:
+            parser.error("--branch and --store-on-default-branch name two different places")
+        if not args.local and not args.store_on_default_branch:
+            args.branch = args.branch or DEFAULT_STORE_BRANCH
+            if has_remote(root, args.remote):
+                # The measures are kept on a branch of their own, so their configuration is kept there too.
+                return with_store(args, root, lambda store: "\n".join(init(store.path, args, ignore=False)),
+                                  writes=True, message="measures: configure the measures")
+            print(f"No remote named {args.remote!r}, so the configuration is written to this checkout; "
+                  f"the measures will be kept on the {args.branch} branch once there is one.")
         print("\n".join(init(root, args)))
         print("Commit measures/config.json through your usual review; the readings are kept on the remote.")
         return 0
@@ -2653,7 +2873,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if outcome["errors"] else 0
 
     if args.command == "dashboard":
-        out = Path(args.out).resolve()
+        if not (args.out or args.store):
+            parser.error("dashboard needs --out, or --store to keep the page in the store")
+        out = Path(args.out).resolve() if args.out else None
 
         def run(store: Store) -> str:
             sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -2661,10 +2883,54 @@ def main(argv: list[str] | None = None) -> int:
             if read_json(store.path / MEASURES_DIR / OUTPUT_FILE) is None:
                 raise SourceError("not_configured", "no measures file to draw; run collect first")
             document, events = dashboard.load(store.path / MEASURES_DIR)
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(dashboard.render(document, events, args.title), encoding="utf-8")
-            return f"Wrote {out}."
-        return with_store(args, root, run, writes=False, message="")
+            page = dashboard.render(document, events, args.title, now=now_utc())
+            written = []
+            if out:
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(page, encoding="utf-8")
+                written.append(str(out))
+            if args.store:
+                (store.path / MEASURES_DIR / DASHBOARD_FILE).write_text(page, encoding="utf-8")
+                written.append(f"{MEASURES_DIR}/{DASHBOARD_FILE} in the store")
+            return "Wrote " + " and ".join(written) + "."
+        return with_store(args, root, run, writes=args.store, message="measures: draw the dashboard")
+
+    if args.command == "move-store":
+        if not REF_PATTERN.match(args.to):
+            parser.error(f"{args.to!r} is not a usable branch name")
+        source = Store(root, local=False, remote=args.remote)
+        files: dict[str, bytes] = {}
+        try:
+            source.branch = source.default_branch()
+            source.open()
+            folder = source.path / MEASURES_DIR
+            if not (folder / OUTPUT_FILE).exists():
+                print(f"Not done: no measures store on {args.remote}/{source.branch} to move.", file=sys.stderr)
+                return 1
+            files = {str(f.relative_to(source.path)): f.read_bytes() for f in folder.rglob("*") if f.is_file()}
+            moved_from = source.branch
+        except SourceError as error:
+            print(f"Not done: {error.detail}", file=sys.stderr)
+            return 0
+        finally:
+            source.close()
+        args.branch = args.to
+
+        def run(store: Store) -> str:
+            if (store.path / MEASURES_DIR / OUTPUT_FILE).exists():
+                raise Refused(f"{args.remote}/{args.to} already holds a measures store; nothing was moved")
+            for name, data in files.items():
+                (store.path / name).parent.mkdir(parents=True, exist_ok=True)
+                (store.path / name).write_bytes(data)
+            config_path = store.path / MEASURES_DIR / CONFIG_FILE
+            config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else \
+                json.loads(json.dumps(DEFAULT_CONFIG))
+            config.setdefault("store", {})["branch"] = args.to
+            config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+            return (f"Copied the store from {args.remote}/{moved_from} to {args.remote}/{args.to}. "
+                    f"Every command now finds it there. Remove measures/ from {moved_from} through your usual "
+                    f"review, and set store.branch to {args.to} in any measures/config.json kept there.")
+        return with_store(args, root, run, writes=True, message=f"measures: keep the store on {args.to}")
 
     if args.command == "record-deployment":
         at = parse_time(args.at) if args.at else now_utc()
@@ -2711,15 +2977,45 @@ def main(argv: list[str] | None = None) -> int:
                           writes=True, message=f"measures: record obligations at {args.release}")
 
     if args.command == "record-step":
-        for value in (args.change, *args.link):
+        recorded = now_utc()
+        if args.reason and not REASON_PATTERN.match(args.reason):
+            parser.error(f"{args.reason!r} is not a usable reason: a short reference with no spaces, such as missed-at-merge")
+        if args.withdraw:
+            if not args.reason:
+                parser.error("--withdraw needs --reason")
+            ident = args.withdraw
+
+            def withdraw(store: Store) -> str:
+                record(store.path, withdrawal(load_events(store.path), ident, args.reason, recorded))
+                return f"Withdrew {ident}; it stays in the record and no reading counts it."
+            return with_store(args, root, withdraw, writes=True, message=f"measures: withdraw {ident}")
+        if not (args.change and args.step):
+            parser.error("record-step needs --change and --step, or --withdraw")
+        branch = args.from_branch or current_branch(root)
+        for value in (args.change, *args.link, *args.claim, *([branch] if branch else [])):
             if not REF_PATTERN.match(value):
                 parser.error(f"{value!r} is not a usable identifier")
+        if args.claim and args.step != "scope":
+            parser.error("identifiers are claimed at scope, before any other work")
         if args.sha and not re.fullmatch(r"[0-9a-f]{7,40}", args.sha):
             parser.error(f"{args.sha!r} is not a commit")
-        at = parse_time(args.at) if args.at else now_utc()
-        event = step_event(args.change, args.step, at, args.sha, args.link)
-        return with_store(args, root, lambda store: (record(store.path, event),
-                          f"Recorded {args.step} of change {args.change}.")[1],
+        at = parse_time(args.at) if args.at else recorded
+        if at - recorded > BACKFILL_GRACE:
+            parser.error(f"--at {args.at} is in the future: record a step when it ends")
+        if recorded - at > BACKFILL_GRACE and not args.reason:
+            parser.error(f"--at {args.at} is more than five minutes ago, so the step is a backfill: "
+                         "say why with --reason, a short reference such as missed-at-merge")
+        event = step_event(args.change, args.step, at, args.sha, args.link, branch=branch,
+                           claims=args.claim, recorded=recorded, reason=args.reason)
+
+        def record_step(store: Store) -> str:
+            if args.step == "scope":
+                refusal = claim_refusal(load_events(store.path), args.change, branch, args.claim)
+                if refusal:
+                    raise Refused(refusal)
+            record(store.path, event)
+            return f"Recorded {args.step} of change {args.change}" + (" (backfilled)." if event.get("backfilled") else ".")
+        return with_store(args, root, record_step,
                           writes=True, message=f"measures: record {args.step} of change {args.change}")
 
     if args.command == "rdf":

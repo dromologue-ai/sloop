@@ -105,6 +105,17 @@ states the hypothesis and writes Scope's artefact.
 > served from a separate origin (security, non-negotiable). Storage cost under
 > £0.02 per active user per month.
 
+Before anything else is written, the run claims its numbers: change 042, the
+requirements it will add (`REQ-001`, `REQ-020`, `REQ-070`), its tasks and the
+version it plans to ship as.
+
+```text
+measures.py record-step --change 042 --step scope --claim REQ-001 --claim REQ-020 --claim REQ-070 --claim v1.4.0
+```
+
+A colleague opening a run at the same time who reaches for `REQ-020` is refused,
+with this run named, and takes the next free number before writing anything.
+
 **GATE, a failure is definable.** There is an observable outcome that would mean
 stop. The gate passes and Scaffold may start.
 
@@ -175,6 +186,18 @@ move, the checks:
 3. The harness is proven. Seed a fake criterion `AC-999-99` with no test: the suite
    goes **red**. Remove it: **green** on the empty skeleton. Add an import of `media`
    into `feed`: **red**. Remove it: **green**.
+4. Each check is shown red **once for each kind of input it reads**, and the plan's
+   oracle table lists them. The coverage check reads two things, the specification
+   and the test files, so it gets two planted defects: the fake criterion above, and
+   a `// SPEC: AC-998-01` marker in a test pointing at nothing (**red**). The fitness
+   function reads `feed`'s imports, both static and dynamic, so a dynamic
+   `import("../media")` is planted too (**red**: the first version of the check read
+   only static imports, and this is how it was found).
+5. The upload-size obligation's check has a floor: the dependency scanner must score
+   at least 7.5. The scanner scores some checks differently on a pull request and on
+   the default branch, and the gate is enforced on the default branch, so the floor
+   is measured there: `7.5, measured on the default branch, 2026-07-14`, in the
+   obligations file.
 
 **GATE, green on the skeleton, red on a seeded violation.** Both directions were
 demonstrated, so the harness is an oracle rather than decoration.
@@ -351,7 +374,12 @@ is next iteration's hypothesis, not this one's scope creep.
 1. **Release**, instrumented so the Scope hypothesis can actually be settled: upload
    attempts, upload successes, p95 upload-to-visible, share of active users who
    uploaded. These are not general metrics, they are the specific instruments the
-   hypothesis listed in Step 1.
+   hypothesis listed in Step 1. The release is cut by the pipeline when the merge
+   raises the version to 1.4.0, and is recorded only once it is real: the handover
+   shows the merge commit on `main` (`9f3c2e1…`, seen in the branch's history) and
+   the published release `v1.4.0` (seen on the releases page, its job finished), and
+   the `release` step links both:
+   `record-step --change 042 --step release --link 9f3c2e1 --link v1.4.0`.
 2. **File the instrumented skill as a complete bundle.** What leaves the loop is
    Frame's SDD flow (the spec, the plan, the coverage matrix) bound to its evals,
    its cost profile (the £0.02 per active user per month the hypothesis inherited), its

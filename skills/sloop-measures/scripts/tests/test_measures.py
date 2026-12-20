@@ -266,7 +266,7 @@ class GitHubIssuesClock(unittest.TestCase):
             run(repo.path, "git", "remote", "add", "origin", "https://github.com/example/shop.git")
             out, err = io.StringIO(), io.StringIO()
             with redirect_stdout(out), redirect_stderr(err):
-                code = m.main(["--root", str(repo.path), "init", "--work-items", "jira", "--jira-project", "PAY",
+                code = m.main(["--root", str(repo.path), "--local", "init", "--work-items", "jira", "--jira-project", "PAY",
                                "--checks", "github"])
             config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(code, 0)
@@ -397,8 +397,8 @@ class Handovers(unittest.TestCase):
         self.assertEqual([(d["ref"], m.fmt_time(d["at"])) for d in found], [("2026.12.1", "2026-12-01T14:30:00Z")])
 
 
-class SharedStore(unittest.TestCase):
-    """The measures live once, on the remote, and every clone updates that copy."""
+class StoreCase(unittest.TestCase):
+    """A bare remote with six tagged releases, and two clones of it, Alice's and Bob's."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -429,6 +429,10 @@ class SharedStore(unittest.TestCase):
 
     def remote_file(self, path: str) -> str:
         return run(self.remote, "git", "show", f"main:{path}")
+
+
+class SharedStore(StoreCase):
+    """The measures live once, on the remote, and every clone updates that copy."""
 
     def test_collect_updates_the_remote_copy_and_leaves_the_checkout_alone(self):
         # SPEC: AC-STORE-01
@@ -508,7 +512,7 @@ class SharedStore(unittest.TestCase):
                  ("review", "2026-12-08T14:00:00Z", ["F-01"]), ("fix", "2026-12-08T15:00:00Z", ["F-01"]),
                  ("release", "2026-12-08T16:00:00Z", ["v7"]), ("verdict", "2026-12-09T09:00:00Z", [])]
         for step, at, links in reversed(steps):
-            args = ["record-step", "--change", "069", "--step", step, "--at", at]
+            args = ["record-step", "--change", "069", "--step", step, "--at", at, "--reason", "recorded-after-the-run"]
             for link in links:
                 args += ["--link", link]
             self.cli(self.bob, *args)
@@ -519,7 +523,7 @@ class SharedStore(unittest.TestCase):
         self.assertEqual(next(e for e in recorded if e["kind"] == "fix")["links"], ["F-01"])
         # A second finding fixed in the same commit, at the same time, is a fix of its own.
         self.cli(self.bob, "record-step", "--change", "069", "--step", "fix", "--at", "2026-12-08T15:00:00Z",
-                 "--link", "F-02")
+                 "--link", "F-02", "--reason", "recorded-after-the-run")
         self.cli(self.alice.path, "collect")
         status = self.cli(self.bob, "status")
         self.assertIn("S Loop run 069: 9 steps, 2 fixes, closed by its verdict", status)
@@ -612,8 +616,8 @@ class ChangeLeadTime(unittest.TestCase):
         self.assertEqual(reading(readings, "change-lead-time", "rolling-30d")["aggregates"]["median"], 2.0)
 
 
-class StopPoints(unittest.TestCase):
-    """Time to version and time to customer, either side of production."""
+class StopPointsCase(unittest.TestCase):
+    """A history of tagged versions and general releases."""
 
     def history(self, repo: Repo) -> None:
         repo.commit("PAY-0 the start of the history", "2026-11-20T10:00:00Z")
@@ -631,6 +635,10 @@ class StopPoints(unittest.TestCase):
             return m.collect(repo.path)
         finally:
             os.environ.pop("SLOOP_MEASURES_NOW", None)
+
+
+class StopPoints(StopPointsCase):
+    """Time to version and time to customer, either side of production."""
 
     def test_each_stop_point_reads_from_its_own_tags(self):
         # SPEC: AC-TV-01
@@ -1175,7 +1183,7 @@ class TicketAddress(unittest.TestCase):
         url = "https://acme.atlassian.net/browse/{key}"
         document = self.document(source="jira", project_keys=["PAY"], browse_url=url)
         self.assertEqual(document["tracker"], {"source": "jira", "browse_url": url})
-        self.assertEqual(document["schema_version"], "1.6.0")
+        self.assertEqual(document["schema_version"], m.SCHEMA_VERSION)
         self.assertEqual(list(document).index("tracker"), list(document).index("sources") + 1)
 
     def test_no_address_is_taken_from_the_environment(self):
@@ -1356,3 +1364,250 @@ class Dashboard(unittest.TestCase):
         page = dash.render(dashboard_document([], ["sprint-2026-12-14"]), self.EVENTS)
         self.assertNotIn("<b>042</b>", page)
         self.assertIn("&lt;b&gt;042&lt;/b&gt;", page)
+
+
+# --------------------------------------------------------------------------
+# The record of each run: claims, live steps, withdrawals, the data's age and
+# the store on a branch of its own (S Loop 2.10.0)
+
+
+def attempt(where: Path, *args: str) -> tuple[int, str]:
+    """Run a command that may be refused, and return its exit code and output."""
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        try:
+            code = m.main(["--root", str(where), *args])
+        except SystemExit as exit_:
+            code = exit_.code if isinstance(exit_.code, int) else 2
+    return code, out.getvalue() + err.getvalue()
+
+
+def remote_events(remote: Path, branch: str = "main") -> list[dict]:
+    names = run(remote, "git", "ls-tree", "--name-only", f"{branch}:measures/events").split()
+    lines = "".join(run(remote, "git", "show", f"{branch}:measures/events/{n}") for n in names if n.endswith(".jsonl"))
+    return [json.loads(line) for line in lines.splitlines() if line.strip()]
+
+
+class RunRecord(StoreCase):
+    def test_identifiers_are_claimed_at_scope_and_a_clash_names_the_run_holding_them(self):
+        # SPEC: AC-CLAIM-01
+        self.cli(self.alice.path, "record-step", "--change", "070", "--step", "scope", "--from-branch", "run-a",
+                 "--claim", "REQ-045", "--claim", "T-12", "--claim", "v2.10.0")
+        scope = next(e for e in remote_events(self.remote) if e["type"] == "loop.step")
+        self.assertEqual((scope["claims"], scope["branch"]), (["REQ-045", "T-12", "v2.10.0"], "run-a"))
+
+        code, output = attempt(self.bob, "record-step", "--change", "070", "--step", "scope", "--from-branch", "run-b")
+        self.assertEqual(code, 1, output)
+        self.assertIn("run-a", output)
+        code, output = attempt(self.bob, "record-step", "--change", "071", "--step", "scope", "--from-branch", "run-b",
+                               "--claim", "REQ-045")
+        self.assertEqual(code, 1, output)
+        self.assertIn("REQ-045", output)
+        self.assertIn("change 070", output)
+        self.assertIn("run-a", output)
+        self.assertEqual(len([e for e in remote_events(self.remote) if e["type"] == "loop.step"]), 1)
+
+        # The same run may record its scope again; once its verdict is in, its claims are free.
+        self.cli(self.alice.path, "record-step", "--change", "070", "--step", "verdict", "--from-branch", "run-a")
+        code, output = attempt(self.bob, "record-step", "--change", "071", "--step", "scope", "--from-branch", "run-b",
+                               "--claim", "REQ-045")
+        self.assertEqual(code, 0, output)
+
+    def test_steps_are_recorded_live_and_a_backfill_is_marked_with_its_reason(self):
+        # SPEC: AC-LIVE-01
+        self.cli(self.bob, "record-step", "--change", "072", "--step", "scope")
+        live = next(e for e in remote_events(self.remote) if e["kind"] == "scope")
+        self.assertEqual((live["at"], live["recorded_at"]), ("2026-12-16T00:00:00Z", "2026-12-16T00:00:00Z"))
+        self.assertNotIn("backfilled", live)
+
+        for refused in (["--at", "2026-12-15T09:00:00Z"],
+                        ["--at", "2026-12-15T09:00:00Z", "--reason", "late after the merge"],
+                        ["--at", "2026-12-16T01:00:00Z"]):
+            code, output = attempt(self.bob, "record-step", "--change", "072", "--step", "build", *refused)
+            self.assertNotEqual(code, 0, output)
+        # Within five minutes of the recording is live, not a backfill.
+        self.cli(self.bob, "record-step", "--change", "072", "--step", "specify", "--at", "2026-12-15T23:57:00Z")
+        self.cli(self.bob, "record-step", "--change", "072", "--step", "build", "--at", "2026-12-15T09:00:00Z",
+                 "--reason", "missed-at-merge")
+        steps = {e["kind"]: e for e in remote_events(self.remote) if e["type"] == "loop.step"}
+        self.assertNotIn("backfilled", steps["specify"])
+        build = steps["build"]
+        self.assertEqual((build["at"], build["recorded_at"], build["backfilled"], build["reason"]),
+                         ("2026-12-15T09:00:00Z", "2026-12-16T00:00:00Z", True, "missed-at-merge"))
+        self.cli(self.alice.path, "collect")
+        self.assertIn("S Loop run 072: 3 steps, 0 fixes, last step scope", self.cli(self.bob, "status"))
+        self.assertIn("1 backfilled", self.cli(self.bob, "status"))
+        self.assertEqual(self.cli(self.alice.path, "validate").strip().splitlines()[-1], "Valid.")
+
+    def test_a_wrong_event_is_withdrawn_and_no_reading_counts_it(self):
+        # SPEC: AC-WD-01
+        self.cli(self.bob, "record-failure", "--deployment", "v6", "--kind", "rollback", "--ref", "OPS-9",
+                 "--at", "2026-12-06T13:00:00Z")
+        self.cli(self.alice.path, "collect")
+        cfr = reading(json.loads(self.remote_file("measures/measures.json"))["readings"], "change-failure-rate", "rolling-30d")
+        self.assertEqual(cfr["numerator"], 1)
+        for step in ("scope", "build", "review"):
+            self.cli(self.bob, "record-step", "--change", "073", "--step", step)
+        build = next(e for e in remote_events(self.remote) if e.get("kind") == "build")
+
+        self.cli(self.bob, "record-step", "--withdraw", build["id"], "--reason", "wrong-change-number")
+        self.cli(self.bob, "record-step", "--withdraw", "failure:rollback:OPS-9", "--reason", "not-a-failure")
+        self.cli(self.alice.path, "collect")
+        events = remote_events(self.remote)
+        ids = [e["id"] for e in events]
+        self.assertIn(build["id"], ids)  # kept in the record
+        withdrawal = next(e for e in events if e["type"] == "event.withdrawn" and e["ref"] == build["id"])
+        self.assertEqual(withdrawal["reason"], "wrong-change-number")
+        cfr = reading(json.loads(self.remote_file("measures/measures.json"))["readings"], "change-failure-rate", "rolling-30d")
+        self.assertEqual(cfr["numerator"], 0)
+        self.assertIn("S Loop run 073: 2 steps", self.cli(self.bob, "status"))
+
+        for unknown in ("step:999:scope:2026-12-16T00:00:00Z", withdrawal["id"], "deploy:v1"):
+            code, output = attempt(self.bob, "record-step", "--withdraw", unknown, "--reason", "test")
+            self.assertEqual(code, 1, (unknown, output))
+        self.assertEqual(self.cli(self.alice.path, "validate").strip().splitlines()[-1], "Valid.")
+
+    def test_status_says_how_old_the_readings_are_and_which_runs_wait_for_a_verdict(self):
+        # SPEC: AC-AGE-01
+        self.cli(self.alice.path, "collect")
+        self.cli(self.bob, "record-step", "--change", "074", "--step", "scope")
+        self.cli(self.bob, "record-step", "--change", "074", "--step", "release", "--link", "v6")
+        today = self.cli(self.bob, "status")
+        self.assertIn("Last collected 2026-12-16T00:00:00Z", today)
+        self.assertNotIn("Stale:", today)
+        os.environ["SLOOP_MEASURES_NOW"] = "2026-12-19T06:00:00Z"
+        later = self.cli(self.bob, "status")
+        self.assertIn("Stale: the readings were last collected 3 days ago", later)
+        self.assertIn("Released with no verdict: run 074, released 2026-12-16T00:00:00Z, waiting 3 days", later)
+        # A collection on a new day rewrites the file, so its time is the last collection's.
+        self.cli(self.alice.path, "collect")
+        self.assertNotIn("Stale:", self.cli(self.bob, "status"))
+
+    def test_init_keeps_the_store_on_a_branch_of_its_own_and_every_command_finds_it(self):
+        # SPEC: AC-STORE-05
+        main_before = run(self.remote, "git", "rev-parse", "main").strip()
+        self.assertIn("Pushed to origin/measures", self.cli(self.alice.path, "init", "--tag-pattern", "v*"))
+        self.assertIn("Pushed to origin/measures", self.cli(self.alice.path, "collect"))
+        self.assertIn("Pushed to origin/measures", self.cli(self.bob, "record-step", "--change", "075", "--step", "scope"))
+        self.assertIn("Read from origin/measures", self.cli(self.bob, "status"))
+        self.assertEqual(run(self.remote, "git", "rev-parse", "main").strip(), main_before)
+        config = json.loads(run(self.remote, "git", "show", "measures:measures/config.json"))
+        self.assertEqual(config["store"]["branch"], "measures")
+        # Asked for in so many words, the configuration is written for the default branch.
+        self.assertIn("Wrote measures/config.json", self.cli(self.bob, "init", "--store-on-default-branch", "--force"))
+        written = json.loads((self.bob / "measures" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(written["store"]["branch"], "")
+
+    def test_the_nightly_page_is_written_into_the_store(self):
+        # SPEC: AC-STORE-06
+        self.cli(self.alice.path, "init", "--tag-pattern", "v*")
+        self.cli(self.alice.path, "collect")
+        self.assertIn("Pushed to origin/measures", self.cli(self.alice.path, "dashboard", "--store"))
+        page = run(self.remote, "git", "show", "measures:measures/dashboard.html")
+        self.assertIn("The ten measures", page)
+        self.assertIn("Last collected", page)
+
+    def test_a_store_on_the_default_branch_moves_to_a_branch_of_its_own(self):
+        # SPEC: AC-STORE-07
+        self.cli(self.alice.path, "collect")
+        main_before = run(self.remote, "git", "rev-parse", "main").strip()
+        self.assertIn("Pushed to origin/measures", self.cli(self.bob, "move-store"))
+        self.assertEqual(run(self.remote, "git", "rev-parse", "main").strip(), main_before)
+        moved = json.loads(run(self.remote, "git", "show", "measures:measures/measures.json"))
+        self.assertEqual(moved["quality"]["deployments"], 6)
+        config = json.loads(run(self.remote, "git", "show", "measures:measures/config.json"))
+        self.assertEqual(config["store"]["branch"], "measures")
+        self.assertIn("Read from origin/measures", self.cli(self.alice.path, "status"))
+        code, output = attempt(self.bob, "move-store")
+        self.assertEqual(code, 1, output)
+
+
+class ValidateClashes(unittest.TestCase):
+    def store(self, root: Path, *events: dict) -> None:
+        folder = root / "measures" / "events"
+        folder.mkdir(parents=True)
+        (folder / "2026-12.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+
+    def step(self, change: str, kind: str, at: str, branch: str, claims=()) -> dict:
+        event = m.step_event(change, kind, m.parse_time(at), branch=branch, claims=list(claims))
+        event["recorded_at"] = at
+        return event
+
+    def test_validate_fails_on_duplicates_and_clashing_runs(self):
+        # SPEC: AC-FILE-04
+        os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+        self.addCleanup(os.environ.pop, "SLOOP_MEASURES_NOW", None)
+        clean = [self.step("080", "scope", "2026-12-10T09:00:00Z", "run-a", ["REQ-1"]),
+                 self.step("080", "build", "2026-12-10T12:00:00Z", "run-a"),
+                 self.step("081", "scope", "2026-12-10T10:00:00Z", "run-b", ["REQ-2"])]
+        planted = {
+            "duplicate": clean + [clean[1]],
+            "080": clean + [self.step("080", "build", "2026-12-10T13:00:00Z", "run-b")],
+            "REQ-1": clean + [self.step("082", "scope", "2026-12-10T11:00:00Z", "run-c", ["REQ-1"])],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "clean"
+            self.store(root, *clean)
+            self.assertEqual(m.event_clashes(root), [])
+            for word, events in planted.items():
+                root = Path(tmp) / word
+                self.store(root, *events)
+                clashes = m.event_clashes(root)
+                self.assertTrue(clashes and word in " ".join(clashes), (word, clashes))
+
+
+class ReleaseWithoutVersion(StopPointsCase):
+    def test_a_change_with_no_version_counts_towards_the_next_one(self):
+        # SPEC: AC-TV-03
+        stages = {"version": {"source": "tags", "tag_pattern": "v*"}}
+        readings = []
+        for record_the_release in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                repo = Repo(Path(tmp))
+                self.history(repo)
+                repo.commit("PAY-7 a small follow-up", "2026-12-07T10:00:00Z")  # merged with no version of its own
+                if record_the_release:
+                    folder = repo.path / "measures" / "events"
+                    folder.mkdir(parents=True)
+                    step = m.step_event("077", "release", m.parse_time("2026-12-07T10:00:00Z"), links=["PR-77"])
+                    (folder / "2026-12.jsonl").write_text(json.dumps(step) + "\n", encoding="utf-8")
+                repo.commit("PAY-8 the next change", "2026-12-08T08:00:00Z")
+                repo.tag("v1.0.7", "2026-12-08T10:00:00Z")
+                result = self.collect(repo, deployments={"tag_pattern": "v*"}, stages=stages)
+            readings.append(reading(result["document"]["readings"], "time-to-version", "rolling-30d"))
+            self.assertEqual(result["document"]["quality"]["versions"], 8)
+        self.assertEqual(readings[0], readings[1])
+        self.assertEqual(readings[1]["n"], 8)
+        self.assertEqual(readings[1]["aggregates"]["p85"], m.percentile([2.0] * 6 + [2.0, 24.0], 0.85))
+
+
+class DashboardAge(unittest.TestCase):
+    def events(self) -> list[dict]:
+        step = lambda change, kind, at, **extra: {"id": f"step:{change}:{kind}:{at}", "type": "loop.step", "at": at,
+                                                  "source": "recorded", "ref": change, "kind": kind, "links": [], **extra}
+        withdrawn = step("076", "scope", "2026-12-10T09:00:00Z")
+        return [
+            step("075", "scope", "2026-12-14T09:00:00Z"),
+            step("075", "build", "2026-12-14T12:00:00Z", backfilled=True, reason="missed-at-merge",
+                 recorded_at="2026-12-15T09:00:00Z"),
+            step("075", "release", "2026-12-16T00:00:00Z"),
+            withdrawn,
+            {"id": f"withdrawn:{withdrawn['id']}", "type": "event.withdrawn", "at": "2026-12-11T09:00:00Z",
+             "source": "recorded", "ref": withdrawn["id"], "reason": "wrong-change-number", "links": []},
+        ]
+
+    def test_the_page_says_its_age_and_shows_open_runs_backfills_and_no_withdrawn_step(self):
+        # SPEC: AC-DASH-07
+        document = dashboard_document([], ["sprint-2026-11-30", "sprint-2026-12-14"])
+        fresh = dash.render(document, self.events(), now=datetime(2026, 12, 16, 6, tzinfo=timezone.utc))
+        self.assertIn("Last collected 2026-12-16T00:00:00Z", fresh)
+        self.assertNotIn('class="stale"', fresh)
+        stale = dash.render(document, self.events(), now=datetime(2026, 12, 19, 6, tzinfo=timezone.utc))
+        self.assertIn('class="stale"', stale)
+        self.assertLess(stale.index('class="stale"'), stale.index("The stages a change passes through"))
+        self.assertIn("3 days old", stale)
+        runs = stale[stale.index("S Loop runs"):]
+        self.assertIn("Released with no verdict", runs)
+        self.assertIn("<td>075</td><td>12-16 00:00</td><td>3 days</td>", runs)
+        self.assertIn("12-14 12:00 (backfilled)", runs)
+        self.assertNotIn("076", stale)

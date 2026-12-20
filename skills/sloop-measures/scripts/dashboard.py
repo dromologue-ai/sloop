@@ -60,6 +60,7 @@ STAGES = [
 ]
 LOOP_STEPS = ("scope", "scaffold", "specify", "build", "review", "release", "verdict")
 HOURS_PER = {"hours": 1.0, "days": 24.0}
+STALE_AFTER = timedelta(days=2)
 TIME_UNITS = [("minutes", "min", 1 / 60), ("hours", "h", 1.0), ("days", "d", 24.0)]
 
 
@@ -360,16 +361,34 @@ def measure_card(definition: dict[str, Any], readings: dict, periods: list[str])
     return "".join(out)
 
 
+def live(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The events the page may count: none withdrawn, and no withdrawal."""
+    withdrawn = {e["ref"] for e in events if e["type"] == "event.withdrawn"}
+    return [e for e in events if e["type"] != "event.withdrawn" and e["id"] not in withdrawn]
+
+
+def age_words(seconds: float) -> str:
+    days = int(seconds // 86400)
+    if days >= 1:
+        return f"{days} day{'s' if days > 1 else ''}"
+    hours = int(seconds // 3600)
+    return f"{hours} hour{'s' if hours != 1 else ''}"
+
+
 def loop_runs(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     runs: dict[str, dict[str, Any]] = {}
     for e in events:
         if e["type"] != "loop.step":
             continue
-        run = runs.setdefault(e["ref"], {"change": e["ref"], "fixes": 0, "findings": 0, **{s: None for s in LOOP_STEPS}})
+        run = runs.setdefault(e["ref"], {"change": e["ref"], "fixes": 0, "findings": 0, "backfilled": set(),
+                                         **{s: None for s in LOOP_STEPS}})
         if e["kind"] == "fix":
             run["fixes"] += 1
         elif not run[e["kind"]] or e["at"] > run[e["kind"]]:
             run[e["kind"]] = e["at"]
+            run["backfilled"].discard(e["kind"])
+            if e.get("backfilled"):
+                run["backfilled"].add(e["kind"])
         if e["kind"] == "review":
             run["findings"] = max(run["findings"], len(e.get("links", [])))
     for run in runs.values():
@@ -378,7 +397,20 @@ def loop_runs(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(runs.values(), key=lambda r: (r["scope"] or r["release"] or "", r["change"]))
 
 
-def render(document: dict[str, Any], events: list[dict[str, Any]], title: str = "") -> str:
+def when(run: dict[str, Any], step: str) -> str | None:
+    """When a run's step ended, marked where it was recorded after the event."""
+    if not run[step]:
+        return None
+    shown = run[step][5:16].replace("T", " ")
+    return shown + " (backfilled)" if step in run["backfilled"] else shown
+
+
+def render(document: dict[str, Any], events: list[dict[str, Any]], title: str = "",
+           now: datetime | None = None) -> str:
+    """The page. `now` is when it is drawn, which sets whether its readings
+    are flagged as stale; the default is the present moment."""
+    now = now or datetime.now(timezone.utc)
+    events = live(events)
     periods = periods_for(document)
     readings = readings_of(document)
     definitions = {d["id"]: d for d in document["definitions"]}
@@ -391,6 +423,12 @@ def render(document: dict[str, Any], events: list[dict[str, Any]], title: str = 
     def value30(mid: str) -> Any:
         r = readings.get((mid, "rolling-30d"))
         return r["value"] if r and r["status"] == "ok" else None
+
+    age = (now - end).total_seconds()
+    stale_banner = (f'<p class="stale" role="alert">These readings are {esc(age_words(age))} old: the store was last '
+                    f'collected {esc(document["generated_at"])}, more than two days before this page was drawn. '
+                    'The scheduled collection may not have run; read every figure below as of that date.</p>\n'
+                    if age > STALE_AFTER.total_seconds() else "")
 
     out = [f"""<!DOCTYPE html>
 <html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -420,13 +458,14 @@ table {{ border-collapse: collapse; width: 100%; font-size: 13px; }} caption {{ 
 th, td {{ text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }}
 details summary {{ cursor: pointer; color: var(--muted); font-size: 13px; }}
 .wrap {{ overflow-x: auto; }} a {{ color: inherit; }}
+.stale {{ border: 2px solid var(--warn); border-radius: 8px; padding: 10px 14px; color: var(--warn); font-weight: 600; }}
 </style></head><body><main>
 <header style="display:grid;gap:8px">
 <h1>{esc(name)}</h1>
 <p>Over the last 30 days a change took a median of <b>{esc(duration(value30("change-lead-time"), "hours"))}</b> from commit to production with its full CI passed,
 <b>{esc(duration(value30("time-to-version"), "hours"))}</b> to a released version and <b>{esc(duration(value30("time-to-customer"), "hours"))}</b> to customers,
 and <b>{esc(fmt(value30("change-failure-rate")))}%</b> of deployments needed remediation.</p>
-<p class="muted">Readings as of {esc(as_of)}, written by {esc(document["generator"]["name"])} {esc(document["generator"]["version"])}.
+{stale_banner}<p class="muted">Readings as of {esc(as_of)}. Last collected {esc(document["generated_at"])}, written by {esc(document["generator"]["name"])} {esc(document["generator"]["version"])}.
 Each trend is by sprint of two weeks, named by the day it starts; a sprint without enough evidence shows an open marker on the baseline, never a zero, and the faint bars are the evidence behind each reading.
 Each measure is compared with its own history, never with an industry tier.</p>
 </header>
@@ -509,9 +548,22 @@ Each measure is compared with its own history, never with an industry tier.</p>
                                   scale=1 / per, axis=f"{name}, Scope to Release"))
         out.append('<div class="wrap">' + table(
             ["Change", "Scope", "Scaffold", "Specify", "Build", "Review", "Findings", "Fixes", "Release", "Verdict", "Scope to release, hours"],
-            [[r["change"], *(r[s][5:16].replace("T", " ") if r[s] else None for s in LOOP_STEPS[:5]),
-              r["findings"], r["fixes"], *(r[s][5:16].replace("T", " ") if r[s] else None for s in LOOP_STEPS[5:]), r["hours"]]
+            [[r["change"], *(when(r, s) for s in LOOP_STEPS[:5]),
+              r["findings"], r["fixes"], *(when(r, s) for s in LOOP_STEPS[5:]), r["hours"]]
              for r in runs]) + "</div>")
+        if any(r["backfilled"] for r in runs):
+            out.append('<p class="muted">A time marked (backfilled) was recorded after the step ended, with a reason; '
+                       'every other time was recorded as the step ended.</p>')
+        waiting = [r for r in runs if r["release"] and not r["verdict"]]
+        out.append('<h4 style="margin-top:12px">Released with no verdict</h4>')
+        if waiting:
+            out.append('<p class="muted">A run is open until its verdict is recorded. Each of these has released and is '
+                       'waiting for the signal that settles its hypothesis.</p>')
+            out.append(table(["Change", "Released", "Waiting"],
+                             [[r["change"], r["release"][5:16].replace("T", " "),
+                               age_words((now - parse_time(r["release"])).total_seconds())] for r in waiting]))
+        else:
+            out.append('<p class="muted">None: every released run has its verdict.</p>')
     else:
         out.append('<p class="muted">No S Loop run has been recorded in this repository yet. Each step is recorded with <code>measures.py record-step</code> as it ends.</p>')
     out.append("</section>")

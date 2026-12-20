@@ -27,6 +27,7 @@ in [setup.md](setup.md).
 | `obligation.outstanding` | A selected obligation whose check failed or did not run at a release | The same |
 | `version.released` | A version released, such as a build published as a numbered version | Version tags, releases published on the code host, a recording from the build pipeline, or a handover line marked `"stage": "version"` |
 | `loop.step` | One step of an S Loop run (`kind` is `scope`, `scaffold`, `specify`, `build`, `review`, `fix`, `release` or `verdict`), against the change it belongs to; a fix links the finding or failed check it answers | Recorded with `record-step` as each step ends |
+| `event.withdrawn` | A recorded event withdrawn, `ref` naming it, with a short `reason`; the withdrawn event stays in the record and no reading counts it | Recorded with `record-step --withdraw` |
 | `customer.released` | A release reaching customers, such as general availability or an app store release | Customer release tags, releases published on the code host, a recording from the release pipeline, or a handover line marked `"stage": "customer"` |
 
 The commits the measures script writes itself, those whose subject starts
@@ -242,6 +243,11 @@ to the first released version that contains it.
 - **Population, exclusions, aggregates and periods:** as change lead time, with
   versions in place of deployments. **Minimum evidence:** 5 commits.
   **Maximum age:** 7 days.
+- **A change with no version of its own** (a small follow-up merged between
+  two versions) records its `release` step at its merge commit, linking the
+  pull request, and its commits count towards the next version: their time to
+  version runs to that version, exactly as for any other commit in its range.
+  A `release` step is never read as a version.
 - **Signal:** `stages.version` in the configuration: `tags` with a
   `tag_pattern`, `recorded` from the build pipeline with
   `measures.py record-release --stage version --ref <version> --sha <commit>`,
@@ -262,6 +268,10 @@ the version's. Take the median and 85th percentile.
   hours after each commit read a median of 2.0 hours, and a customer release
   on 8 December of six changes committed on 1 to 6 December reads a median of
   108.0 hours.
+- **AC-TV-03.** Given a change merged with no version of its own, its
+  `release` step recorded at the merge, and a version tagged afterwards, the
+  change's commit is counted in time to version up to that later version, and
+  the reading is the same as with no `release` step recorded at all.
 - **AC-TV-02.** Given no version or customer source, both measures read
   `no_source` with no value, and change lead time is unaffected.
 
@@ -592,6 +602,11 @@ compares a team with its own history and never prints a tier.
 - **AC-FILE-02.** Given a second collection where nothing has changed, neither
   the measures file nor any event file is rewritten.
 - **AC-FILE-03.** Given an event with a free-text field, validation fails.
+- **AC-FILE-04.** Given the same event identifier on two lines of the event
+  files, two live steps of the same kind for one change recorded from
+  different branches, or one claim held by two open runs, `validate` fails and
+  names what clashes. The store is never edited by hand, so a clash is read
+  from the files exactly as they stand.
 - **AC-TRACK-01.** Given a Jira source and `work_items.browse_url` set, the
   measures file carries `tracker.source` as `jira` and `tracker.browse_url`
   exactly as configured, beside `sources`.
@@ -620,6 +635,18 @@ compares a team with its own history and never prints a tier.
   branch, `init` starts it in the same repository with only `measures/` in it
   and the default branch unchanged, and `collect` still reads reverts and
   hotfixes from the default branch.
+- **AC-STORE-05.** `init` with no store flags keeps the measures on a branch
+  of their own, `measures`, in the same repository, and pushes nothing to the
+  default branch; every later command finds that branch with no flag. The
+  default branch is used only when `init` is given
+  `--store-on-default-branch`, and an existing store on the default branch is
+  still found as before.
+- **AC-STORE-06.** `dashboard --store` writes the page to
+  `measures/dashboard.html` in the store, beside `measures.json`, and pushes
+  it, so a team can open or publish it with nothing else running.
+- **AC-STORE-07.** `move-store` copies a store kept on the default branch to
+  a branch of its own, sets `store.branch` there, leaves the default branch
+  unchanged, and refuses when the target branch already holds a store.
 - **AC-LOOP-01.** Each step recorded with `record-step` is kept in the
   repository's measures store whatever order it is recorded in, a fix keeps
   the finding it answers, two fixes recorded at the same time for different
@@ -628,3 +655,54 @@ compares a team with its own history and never prints a tier.
 - **AC-LOOP-02.** A step outside the loop's eight, a change identifier with
   spaces, or a step event carrying free text is refused.
 
+## The record of each run
+
+The step record is the one source a person or agent writes by hand, so the
+script guards it in four ways.
+
+**Identifiers are claimed at Scope.** The `scope` step claims the change
+number and, with `--claim`, the requirement and task numbers and the planned
+version the change will use, before any other work. The step records the
+branch it was run from (`--from-branch` where git cannot tell). A second run
+that takes the same change number from another branch, or any claim already
+held by an open run, is refused, and the refusal names the run that holds it.
+A run is open from its `scope` step until its `verdict` step.
+
+**Steps are recorded live.** Every step keeps the time it was recorded,
+`recorded_at`, as well as the time it ended, `at`. Where `--at` is more than
+five minutes before the recording, the step is marked `backfilled` and needs
+`--reason`, a short reference with no spaces such as `missed-at-merge` or a
+finding's identifier; a time more than five minutes ahead is refused.
+`status` and the dashboard show backfilled steps apart from live ones.
+
+**A wrong event is withdrawn, never edited.** `record-step --withdraw <event
+id> --reason <reason>` appends an `event.withdrawn` event. Both stay in the
+record; no reading, run or page counts the withdrawn event. Only a recorded
+event can be withdrawn: one read from a source is corrected at its source and
+collected again.
+
+**A run that is released and not closed is shown.** `status` and the
+dashboard say when the store was last collected, flag readings more than two
+days old, and list each run past its `release` step with no `verdict`, with
+how long it has waited.
+
+- **AC-CLAIM-01.** Given an open run whose `scope` step claimed its change
+  number, a requirement number and a version, a second `scope` for the same
+  change from another branch is refused naming the first run's branch, a
+  `scope` for another change claiming the same requirement number is refused
+  naming the run that holds it, and the same claim is accepted once the first
+  run's verdict is recorded.
+- **AC-LIVE-01.** A step recorded with no `--at` keeps its recording time; a
+  step whose `--at` is more than five minutes earlier is refused without
+  `--reason` and with one is marked `backfilled`, carrying both times; a
+  step's reason with spaces, or a time more than five minutes ahead, is
+  refused; and `status` counts the backfilled steps of each run.
+- **AC-WD-01.** Withdrawing a recorded step appends an `event.withdrawn` event
+  and keeps the step in the files, and the run, the readings and `status`
+  read as if the step had never been recorded; withdrawing an unknown event, a
+  withdrawal, or an event read from a source is refused.
+- **AC-AGE-01.** `status` says when the store was last collected, flags a
+  store collected more than two days ago as stale, and lists each run released
+  with no verdict and how long it has waited. A collection on a new day
+  rewrites the measures file even when no reading changed, so its time is the
+  time of the last collection.

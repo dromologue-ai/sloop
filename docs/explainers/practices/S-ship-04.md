@@ -22,8 +22,11 @@ the fault began.
 ## How it is measured
 
 On each change the gate checks that the signal that will settle the hypothesis
-was identified before the release and is being collected after it. It is read
-off the release record.
+was identified before the release and is being collected after it, and that
+the release record links the merge commit on the default branch and the
+published release, both seen before the release was recorded. A pull request
+with auto-merge on, or a release job still running, is not yet a release. It
+is read off the release record.
 
 Across changes [failed deployment recovery
 time](../measures/failed-deployment-recovery-time.md) lists this move as
