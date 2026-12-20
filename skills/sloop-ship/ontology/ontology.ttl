@@ -34,8 +34,8 @@
     rdfs:label "The S Loop" ;
     skos:definition "The records a run of the S Loop keeps, the loop's own steps, skills, moves and working practices, and the measures that read the loop across many changes. Measures describe a team's system and never its people." ;
     owl:imports <https://dromologue.ai/ns/archetypes> ;
-    owl:versionInfo "1.4.0" ;
-    owl:versionIRI <https://dromologue.ai/ns/sloop/1.4.0> ;
+    owl:versionInfo "1.5.0" ;
+    owl:versionIRI <https://dromologue.ai/ns/sloop/1.5.0> ;
     dcterms:license <https://creativecommons.org/licenses/by/4.0/> ;
     dcterms:creator "dromologue.ai" ;
     sh:entailment <http://www.w3.org/ns/entailment/RDFS> .
@@ -488,6 +488,30 @@ sloop:numerator a owl:DatatypeProperty ; rdfs:label "numerator" ;
 sloop:denominator a owl:DatatypeProperty ; rdfs:label "denominator" ;
     skos:definition "A rate's population." ;
     rdfs:domain sloop:Reading ; rdfs:range xsd:integer .
+
+sloop:coveredFrom a owl:DatatypeProperty ; rdfs:label "covered from" ;
+    skos:definition "The first day of the period the reading covers: the later of the period's start and the start of the record." ;
+    rdfs:domain sloop:Reading ; rdfs:range xsd:date .
+
+sloop:coveredTo a owl:DatatypeProperty ; rdfs:label "covered to" ;
+    skos:definition "The last day of the period the reading covers, inclusive: the earlier of the period's last day and the as-of date." ;
+    rdfs:domain sloop:Reading ; rdfs:range xsd:date .
+
+sloop:coveredDays a owl:DatatypeProperty ; rdfs:label "covered days" ;
+    skos:definition "How many whole days of the period the reading covers." ;
+    rdfs:domain sloop:Reading ; rdfs:range xsd:integer .
+
+sloop:complete a owl:DatatypeProperty ; rdfs:label "complete" ;
+    skos:definition "True only when the period has ended by the as-of date and the record covers it from its start. A reading that is not complete is a to-date reading." ;
+    rdfs:domain sloop:Reading ; rdfs:range xsd:boolean .
+
+sloop:toDateValue a owl:DatatypeProperty ; rdfs:label "to-date value" ;
+    skos:definition "What is known so far of a reading with insufficient evidence, marked as such and never compared, trended or gated on: a median so far, the median age of clocks still open, a count over the days measured, or a percentage so far." ;
+    rdfs:domain sloop:Reading ; rdfs:range xsd:decimal .
+
+sloop:toDateBasis a owl:DatatypeProperty ; rdfs:label "to-date basis" ;
+    skos:definition "One plain phrase saying what a to-date value is, such as 22 deployments in the 4 days measured." ;
+    rdfs:domain sloop:Reading ; rdfs:range xsd:string .
 
 # ===========================================================================
 # The steps

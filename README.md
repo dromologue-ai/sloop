@@ -115,7 +115,9 @@ Every measure is read for each calendar month, each sprint of two weeks (its
 start and length set in the configuration) and the rolling 30 and 90 days, so a
 repository has a trend from its second sprint. A team that adopted the loop part
 way through a repository's life sets `measured_from` to that day, and the
-readings and the dashboard count nothing before it.
+readings and the dashboard count nothing before it. Until a period is
+complete its readings are marked as to date, and a measure with too little
+evidence to read still shows what is known so far, marked the same way.
 `measures.py dashboard` draws them as one self-contained page with a trend for
 every item: the five stages, where a change waits, the ten measures, the
 S Loop runs and the runs still waiting for a verdict, and it says how old its
@@ -197,7 +199,7 @@ pass `--skills-dir` to choose another.
 Every skill is compatible with [Skill-O](https://skill-ontology.ai/) 1.2, the
 open standard for declaring what a skill is about in a formal ontology. All
 eight carry the same ontology, the S Loop ontology
-(`https://dromologue.ai/ns/sloop#`, version 1.4.0), and because they share its
+(`https://dromologue.ai/ns/sloop#`, version 1.5.0), and because they share its
 IRI and major version, Skill-O treats them as one practice: a set of skills
 that agree on what the things they talk about are.
 
@@ -230,7 +232,7 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 2.13.0. Each release is tagged here, and each skill's version is
+This is S Loop 2.14.0. Each release is tagged here, and each skill's version is
 in its front matter. A merge to main that raises the version on this line is
 published as a release by the `release` workflow, with the merge's message as
 its notes.

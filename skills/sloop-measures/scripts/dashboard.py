@@ -334,8 +334,12 @@ def measure_card(definition: dict[str, Any], readings: dict, periods: list[str])
     out.append(f'<p class="muted">{esc(definition["description"])}</p>')
     rest = "" if definition["measure_kind"] == "time" or definition["unit"] == "percent" else " " + definition["unit"]
     if r30.get("status") == "ok":
-        out.append(f'<p class="value">{esc(shown(r30["value"], definition))}<span class="unit">{esc(rest)} · last 30 days · n {esc(r30["n"])}</span></p>')
-        if r90.get("status") == "ok":
+        part = (f' · to date, {r30["covered"]["days"]} days measured'
+                if r30.get("complete") is False and r30.get("covered") else "")
+        out.append(f'<p class="value">{esc(shown(r30["value"], definition))}<span class="unit">{esc(rest)} · last 30 days{esc(part)} · n {esc(r30["n"])}</span></p>')
+        if r30.get("covered") and r30.get("complete") is False and r90.get("covered") == r30["covered"]:
+            out.append('<p class="flat">Too soon to compare: the 30 and 90 days hold the same days</p>')
+        elif r90.get("status") == "ok":
             change = round(r30["value"] - r90["value"], 2)
             better = None if change == 0 else (change < 0) == (BETTER[mid] == "down")
             cls = "flat" if better is None else ("good" if better else "bad")
@@ -345,7 +349,18 @@ def measure_card(definition: dict[str, Any], readings: dict, periods: list[str])
             out.append('<p class="flat">No 90-day reading to compare</p>')
     else:
         status = r30.get("status", "no_source")
-        out.append(f'<p class="value">–</p><p class="warn">{esc(STATUS_WORDS.get(status, status))} in the last 30 days (n {esc(r30.get("n", 0))})</p>')
+        to_date = r30.get("to_date") if status == "insufficient_evidence" else None
+        if to_date:
+            # Marked as to date, and never compared with anything.
+            unit = " deployments" if definition["measure_kind"] == "count" else rest
+            out.append(f'<p class="value todate">{esc(shown(to_date["value"], definition))}'
+                       f'<span class="badge">to date</span><span class="unit">{esc(unit)} · {esc(to_date["basis"])}</span></p>')
+        elif status == "insufficient_evidence" and mid == "failed-deployment-recovery-time" and not r30.get("n"):
+            out.append('<p class="value">–</p><p class="flat">No failed deployment to recover from so far</p>')
+        else:
+            out.append('<p class="value">–</p>')
+        out.append(f'<p class="warn">{esc(STATUS_WORDS.get(status, status))} in the last 30 days (n {esc(r30.get("n", 0))})'
+                   + ("; the to-date value is not for comparison" if to_date else "") + '</p>')
     if all(p["status"] == "no_source" for p in points):
         out.append('<p class="muted">No source is set up for this measure here, so there is no trend to draw. '
                    'references/setup.md says which source it needs.</p>')
@@ -357,7 +372,8 @@ def measure_card(definition: dict[str, Any], readings: dict, periods: list[str])
                               floor=scaled["floor"]))
         out.append(as_text(f"{definition['label']} by sprint, as a table", table(
             ["Sprint from", "Reading", "85th percentile" if time else "Of", "n", "Status"],
-            [[period_label(p["period"]), shown(p["value"], definition) if p["value"] is not None else None,
+            [[period_label(p["period"]), shown(p["value"], definition) if p["value"] is not None else
+              (f'{shown(r["to_date"]["value"], definition)} to date' if r and r.get("to_date") else None),
               (shown(p["p85"], definition) if p["p85"] is not None else None) if time else
               (f'{r.get("numerator")} of {r.get("denominator")}' if r and r.get("denominator") is not None else None),
               p["n"], p["status"].replace("_", " ")] for p, r in zip(points, rows)])))
@@ -455,6 +471,8 @@ p {{ margin: 0; }} .muted {{ color: var(--muted); font-size: 13px; }}
 .value {{ font-size: 28px; line-height: 1.1; }} .unit {{ font-size: 13px; color: var(--muted); }}
 .good {{ color: var(--good); font-size: 13px; }} .bad {{ color: var(--bad); font-size: 13px; }} .flat {{ color: var(--muted); font-size: 13px; }}
 .warn {{ color: var(--warn); font-size: 13px; }}
+.todate {{ color: var(--muted); font-style: italic; }}
+.badge {{ font-size: 11px; font-style: normal; border: 1px dashed var(--muted); border-radius: 4px; padding: 1px 5px; margin: 0 6px; vertical-align: middle; }}
 svg.chart {{ width: 100%; max-width: 420px; height: auto; overflow: visible; }}
 svg text {{ fill: var(--muted); font-size: 10px; }} svg text.axis {{ font-size: 11px; }} .grid line, line.grid {{ stroke: var(--line); }}
 polyline.line {{ fill: none; stroke: var(--accent); stroke-width: 2; }}

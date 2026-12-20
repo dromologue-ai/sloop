@@ -535,6 +535,67 @@ releases, divide by the total selected, and multiply by 100.
   given obligation checks with no check source, the obligations source reads
   `not_configured`.
 
+## Readings to date
+
+A team that has just started measuring has no complete period: the current
+sprint, the month and both rolling windows hold only the days measured so far.
+Since schema 1.8.0 every reading says what it covers, and a reading with too
+little evidence carries what is known so far, marked as to date.
+
+- **Covered:** `covered.from` is the later of the period's start and the start
+  of the record, which is `measured_from` or, when that is unset, the first
+  event that is not the start of a clock. `covered.to` is the earlier of the
+  period's last day and the as-of date. Both are days, `to` inclusive, and
+  `covered.days` counts the days between them, the as-of date counting as a
+  whole day, so a reading does not move with the hour it is taken.
+- **Complete:** `complete` is true only when the period has ended by the as-of
+  date and the record covers it from its first day. A rolling window is
+  complete when the record starts on or before its first day. A reading that
+  is not complete is read to date; its value, n and status are unchanged.
+- **To date:** a reading whose status is `insufficient_evidence` carries a
+  `to_date` block when there is anything to report: the median of the times
+  so far ("median of N so far"); for a time measure with none finished, the
+  median age, at the start of the as-of day, of the clocks started and not yet
+  stopped, with `open` ("median age of N still open"); for deployment
+  frequency, the count of deployments in the days measured, not scaled to a
+  sprint, with `covered_days` ("N deployments in the D days measured"), which
+  is known even when it is nought; and for a rate, the percentage so far with
+  its `numerator` and `denominator` ("X of Y so far"). A blocked reading never
+  carries one, and the reading's own value stays empty.
+- **Never compared:** no trend, comparison of the 30 and 90 days, gate or
+  status reads a to-date value as a reading. Readers show it marked as to date
+  and keep it apart from the trend.
+
+**Acceptance criteria.**
+
+- **AC-TODATE-01.** Given `measured_from` 2026-12-17 and an as-of date of
+  2026-12-20, the sprint starting 2026-12-17 has `complete` false and covers
+  2026-12-17 to 2026-12-20, four days, at any hour of the as-of date, and the
+  rolling 30 days is not complete.
+- **AC-TODATE-02.** Given a month that ended before the as-of date and that
+  the record covers from its first day, `complete` is true and it covers every
+  day of the month.
+- **AC-TODATE-03.** Given 22 deployments over four days measured, deployment
+  frequency has no value, status `insufficient_evidence` and a to-date value of
+  22 over four covered days.
+- **AC-TODATE-04.** Given two failed deployments not recovered, 30 and 10
+  hours before the start of the as-of day, failed deployment recovery time
+  carries a to-date value of 20 hours with two open; given one recovery of six
+  hours below the minimum, the to-date value is its median.
+- **AC-TODATE-05.** Given 2 of 3 deployments failed against a minimum of 5,
+  change failure rate carries a to-date value of 66.7 with numerator 2 and
+  denominator 3.
+- **AC-TODATE-06.** A readable reading never carries a to-date value, nor does
+  a blocked one, nor one with nothing to report.
+- **AC-TODATE-07.** No comparison, trend or gate reads a to-date value: the
+  dashboard shows it marked as to date and draws nothing on the trend from it,
+  and says it is too soon to compare when both rolling windows hold the same
+  days.
+- **AC-TODATE-08.** `validate` accepts files of schema 1.7.0 and 1.8.0, and
+  rejects a to-date value on a reading whose status is not
+  `insufficient_evidence`; the readings written as RDF carry what they cover
+  and their to-date values.
+
 ## How the measures fit together
 
 The measures are tied together by the S Loop ontology, in

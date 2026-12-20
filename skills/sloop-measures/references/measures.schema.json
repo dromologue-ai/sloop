@@ -116,7 +116,37 @@
         "denominator": { "type": "integer", "minimum": 0 },
         "n": { "type": "integer", "minimum": 0 },
         "status": { "type": "string", "enum": ["ok", "insufficient_evidence", "stale", "source_failed", "no_source"] },
-        "evidence": { "type": "string" }
+        "evidence": { "type": "string" },
+        "covered": {
+          "description": "Since 1.8.0. The part of the period the reading covers, in whole days: from the later of the period's start and the start of the record, to the earlier of its end and the as-of date, both days inclusive. Missing in an older file: unknown.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "to", "days"],
+          "properties": {
+            "from": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+            "to": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+            "days": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "complete": {
+          "description": "Since 1.8.0. True only when the period has ended by the as-of date and the record covers it from its start. Missing in an older file: unknown.",
+          "type": "boolean"
+        },
+        "to_date": {
+          "description": "Since 1.8.0. Only on a reading whose status is insufficient_evidence: what is known so far, marked as such. Never compared, trended or gated on; the reading's own value stays null.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "n", "basis"],
+          "properties": {
+            "value": { "type": "number" },
+            "n": { "type": "integer", "minimum": 0 },
+            "basis": { "type": "string" },
+            "open": { "type": "integer", "minimum": 0 },
+            "covered_days": { "type": "integer", "minimum": 0 },
+            "numerator": { "type": "integer", "minimum": 0 },
+            "denominator": { "type": "integer", "minimum": 0 }
+          }
+        }
       }
     },
     "event": {
