@@ -29,6 +29,7 @@ import fnmatch
 import glob
 import html
 import json
+import math
 import os
 import re
 import subprocess
@@ -40,8 +41,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.5.1"
-SCHEMA_VERSION = "1.3.0"
+GENERATOR_VERSION = "0.6.0"
+SCHEMA_VERSION = "1.4.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
     "https://raw.githubusercontent.com/dromologue-ai/sloop/main/"
@@ -54,6 +55,7 @@ CONFIG_FILE = "config.json"
 OUTPUT_FILE = "measures.json"
 EVENTS_DIR = "events"
 MONTHS_REPORTED = 12
+WEEKS_REPORTED = 13
 
 # The standard definitions. A change to any of these raises its version and
 # records the date in references/definitions.md (S-measures-04).
@@ -78,12 +80,13 @@ DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "id": "change-failure-rate",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "label": "Change failure rate",
         "description": (
             "The percentage of production deployments in the period that led to "
-            "a failure needing remediation: a rollback, an unplanned fix, or an "
-            "incident attributed to the deployment."
+            "a failure needing remediation: a rollback, an unplanned fix, an "
+            "incident attributed to the deployment, or a release shipped with a "
+            "failed check."
         ),
         "measure_kind": "rate",
         "unit": "percent",
@@ -151,11 +154,12 @@ DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "id": "deployment-frequency",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "label": "Deployment frequency",
         "description": (
-            "Production deployments per week over the period, read only for a "
-            "period the deployment record covers in full."
+            "Production deployments per week over the part of the period the "
+            "deployment record covers, read once it covers the whole period or "
+            "at least seven days of it."
         ),
         "measure_kind": "count",
         "unit": "deployments per week",
@@ -184,7 +188,7 @@ DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "id": "failed-deployment-recovery-time",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "label": "Failed deployment recovery time",
         "description": (
             "Hours from a production deployment that failed to the first "
@@ -261,12 +265,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "lookback_days": 365,
     },
     "failures": {
-        "sources": ["reverts", "hotfixes", "recorded"],
+        "sources": ["reverts", "hotfixes", "failed_checks", "recorded"],
         "hotfix_pattern": r"(?i)^hotfix\b",
         "attribution_window_days": 7,
         "incident_jql": "",
         "incident_label": "incident",
     },
+    # Where obligations are read: the release handovers' obligations lines,
+    # or "checks", where each selected obligation is a named check in CI and
+    # is discharged at a release when that check passed on its commit.
+    "obligations": {"source": "handovers", "names": []},
     "windows_days": [30, 90],
     "checks": {
         "source": "none",
@@ -441,7 +449,7 @@ def key_reader(config: dict[str, Any], root: Path | None = None) -> Callable[[st
     """How work item keys are read from a commit message, for the work tracker
     the team chose: Jira keys such as PAY-12, or GitHub numbers such as #12."""
     settings = config["work_items"]
-    if settings.get("source") == "github":
+    if settings.get("source") in ("github", "pull_requests"):
         repository = settings.get("repository", "")
         if not repository and root is not None:
             try:
@@ -649,6 +657,7 @@ def stage_releases(
     settings: dict[str, Any],
     events: dict[str, dict[str, Any]],
     known: dict[str, str],
+    host: Http | None = None,
 ) -> list[dict[str, Any]]:
     """The versions or customer releases, from the source the team chose.
 
@@ -667,7 +676,36 @@ def stage_releases(
             sha = event.get("sha") or next((known[r] for r in event.get("links", []) if r in known), "")
             found.append({"ref": event["ref"], "at": parse_time(event["at"]), "sha": sha})
         return found
+    if source == "releases":
+        repository = github_repository(root, settings.get("repository", ""), f"stages.{stage}.repository")
+        return published_releases(root, host or github_http(), repository, settings.get("tag_pattern") or "*")
     raise SourceError("not_configured", f"unknown {stage} source {source!r}")
+
+
+def published_releases(root: Path, http: Http, repository: str, pattern: str) -> list[dict[str, Any]]:
+    """The releases published on the code host, each timed when it was
+    published. A draft or a pre-release has reached nobody and is left out."""
+    found = []
+    page = 1
+    while True:
+        items = http("GET", f"/repos/{repository}/releases?per_page=100&page={page}", None)
+        if not isinstance(items, list):
+            break
+        for release in items:
+            tag = str(release.get("tag_name", ""))
+            if release.get("draft") or release.get("prerelease") or not release.get("published_at"):
+                continue
+            if not REF_PATTERN.match(tag) or not fnmatch.fnmatch(tag, pattern):
+                continue
+            try:
+                sha = git(root, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}").strip()
+            except SourceError:
+                sha = ""
+            found.append({"ref": tag, "at": parse_time(release["published_at"]), "sha": sha})
+        if len(items) < 100:
+            break
+        page += 1
+    return found
 
 
 def unplanned_events(deployments: list[dict[str, Any]], config: dict[str, Any]) -> list[dict[str, Any]]:
@@ -777,6 +815,24 @@ def recovery_event(ref: str, at: datetime, deployment: str, source: str) -> dict
         "ref": ref.split(":")[-1],
         "links": [deployment],
     }
+
+
+def failures_from_checks(
+    events: dict[str, dict[str, Any]], deployments: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """A deployment shipped with a failed check is a failure needing
+    remediation, recovered by the first later deployment whose check passed."""
+    result = {e["ref"]: e.get("kind", "") for e in events.values() if e["type"] == "deployment.checked"}
+    ordered = sorted(deployments, key=lambda d: (d["at"], d["ref"]))
+    found = []
+    for i, deployment in enumerate(ordered):
+        if result.get(deployment["ref"]) != "failed":
+            continue
+        found.append(failure_event("check", deployment["ref"], deployment["at"], deployment["ref"]))
+        fixed = next((d for d in ordered[i + 1:] if result.get(d["ref"]) == "passed"), None)
+        if fixed:
+            found.append(recovery_event(f"check:{deployment['ref']}", fixed["at"], deployment["ref"], "derived"))
+    return found
 
 
 def failures_from_incidents(
@@ -1013,8 +1069,10 @@ class GitHubChecks:
     def wanted(self, name: str) -> bool:
         return not self.names or name in self.names
 
-    def result(self, sha: str) -> str | None:
-        outcomes = []
+    def outcomes(self, sha: str) -> dict[str, str]:
+        """Each check's outcome on the commit, by name: passed, failed or
+        pending. A check that was skipped or neutral has none."""
+        found: dict[str, set[str]] = {}
         page = 1
         while True:
             runs = self.http(
@@ -1022,27 +1080,54 @@ class GitHubChecks:
             )
             items = runs.get("check_runs", [])
             for run in items:
-                if not self.wanted(str(run.get("name", ""))):
-                    continue
+                name = str(run.get("name", ""))
                 if run.get("status") != "completed":
-                    outcomes.append("pending")
+                    found.setdefault(name, set()).add("pending")
                 elif run.get("conclusion") in FAILED_CONCLUSIONS:
-                    outcomes.append("failed")
+                    found.setdefault(name, set()).add("failed")
                 elif run.get("conclusion") == "success":
-                    outcomes.append("passed")
+                    found.setdefault(name, set()).add("passed")
             if len(items) < 100:
                 break
             page += 1
         combined = self.http("GET", f"/repos/{self.repository}/commits/{sha}/status", None)
         for status in combined.get("statuses", []):
-            if not self.wanted(str(status.get("context", ""))):
-                continue
-            outcomes.append({"failure": "failed", "error": "failed", "success": "passed"}.get(status.get("state"), "pending"))
-        if "failed" in outcomes:
+            state = {"failure": "failed", "error": "failed", "success": "passed"}.get(status.get("state"), "pending")
+            found.setdefault(str(status.get("context", "")), set()).add(state)
+        return {name: next(s for s in ("failed", "pending", "passed") if s in states)
+                for name, states in found.items()}
+
+    def result(self, sha: str, outcomes: dict[str, str] | None = None) -> str | None:
+        """Whether the commit had a failed check among those wanted; None
+        while any is still running or none has passed."""
+        seen = [v for k, v in (self.outcomes(sha) if outcomes is None else outcomes).items() if self.wanted(k)]
+        if "failed" in seen:
             return "failed"
-        if "pending" in outcomes or "passed" not in outcomes:
+        if "pending" in seen or "passed" not in seen:
             return None
         return "passed"
+
+
+def obligation_id(name: str) -> str:
+    """A check's name as an obligation identifier: `analyse (python)` becomes `analyse-python`."""
+    return re.sub(r"[^A-Za-z0-9._/:@+-]+", "-", name).strip("-") or "check"
+
+
+def obligations_from_outcomes(
+    deployment: dict[str, Any], names: list[str], outcomes: dict[str, str]
+) -> list[dict[str, Any]]:
+    """One event per named obligation check at a deployment: discharged where
+    it passed, outstanding where it failed or did not run. Nothing while any
+    is still running, or while the commit has no check result at all, so the
+    deployment is asked again on the next run."""
+    if not outcomes or any(outcomes.get(name) == "pending" for name in names):
+        return []
+    return [
+        obligation_event(deployment["ref"], obligation_id(name),
+                         "discharged" if outcomes.get(name) == "passed" else "outstanding",
+                         deployment["at"], "github")
+        for name in names
+    ]
 
 
 def github_repository(root: Path, configured: str, setting: str = "checks.repository") -> str:
@@ -1217,6 +1302,51 @@ class GitHubIssuesAdapter:
                 "source": "github", "ref": key, "links": []}
 
 
+class GitHubPullsAdapter(GitHubIssuesAdapter):
+    """Reads work item clocks from pull requests, for a team that keeps no
+    separate work tracker: each pull request is the work item. Started is the
+    earlier of the pull request being opened and its first commit being
+    written; done is its merge. A pull request closed without merging is never
+    done. Stores numbers and timestamps only, never titles or bodies."""
+
+    def pulls(self, since: str | None) -> list[dict[str, Any]]:
+        settings = self.config["work_items"]
+        moment = (parse_time(since) - timedelta(days=1)) if since else (
+            now_utc() - timedelta(days=int(settings["lookback_days"])))
+        found: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            items = self.http("GET", f"/repos/{self.repository}/pulls?state=all&sort=updated"
+                                     f"&direction=desc&per_page=100&page={page}", None)
+            if not isinstance(items, list):
+                break
+            fresh = [p for p in items if p.get("updated_at") and parse_time(p["updated_at"]) >= moment]
+            found.extend(fresh)
+            if len(items) < 100 or len(fresh) < len(items):
+                break
+            page += 1
+        return found
+
+    def work_item_events(self, since: str | None) -> list[dict[str, Any]]:
+        events = []
+        for asked, pull in enumerate(self.pulls(since)):
+            if asked >= ISSUE_LOOKUPS_PER_RUN:
+                break
+            key = f"GH-{pull['number']}"
+            starts = [parse_time(pull["created_at"])]
+            if key in self.branches:
+                starts.append(self.branches[key])
+            commits = self.http("GET", f"/repos/{self.repository}/pulls/{pull['number']}/commits?per_page=1", None)
+            if isinstance(commits, list) and commits:
+                written = ((commits[0].get("commit") or {}).get("author") or {}).get("date")
+                if written:
+                    starts.append(parse_time(written))
+            events.append(self.event(key, "work_item.started", min(starts)))
+            if pull.get("merged_at"):
+                events.append(self.event(key, "work_item.done", parse_time(pull["merged_at"])))
+        return events
+
+
 # --------------------------------------------------------------------------
 # Calculation
 
@@ -1254,7 +1384,21 @@ def periods(as_of: datetime, windows: list[int], first: datetime | None) -> list
             break
         months.append({"period": month, "start": start, "end": min(end, as_of)})
         month = (start - timedelta(days=1)).strftime("%Y-%m")
-    return found + months
+    weeks = []
+    start = (as_of - timedelta(days=as_of.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    while len(weeks) < WEEKS_REPORTED:
+        end = start + timedelta(days=7)
+        if end <= first:
+            break
+        weeks.append({"period": week_label(start), "start": start, "end": min(end, as_of)})
+        start -= timedelta(days=7)
+    return found + months + weeks
+
+
+def week_label(start: datetime) -> str:
+    """The ISO week a Monday starts, such as 2026-W51."""
+    year, week, _ = start.isocalendar()
+    return f"{year}-W{week:02d}"
 
 
 def time_values(pairs: list[tuple[datetime, float]], start: datetime, end: datetime) -> list[float]:
@@ -1374,11 +1518,15 @@ def compute(
                     }
                     reading["value"] = reading["aggregates"]["median"]
             elif measure == "deployment-frequency":
+                # Read over the part of the period the deployment record
+                # covers, once it covers the whole period or at least a week.
                 reading["n"] = len(in_window)
-                span_days = (end - start).total_seconds() / 86400
-                enough = first is not None and first <= start and span_days > 0
+                covered_from = max(start, first) if first is not None else end
+                # Whole days, so a reading does not move with the hour it is taken.
+                covered = math.ceil((end - covered_from).total_seconds() / 86400 - 1e-9)
+                enough = first is not None and covered > 0 and (first <= start or covered >= 7)
                 if enough:
-                    reading["value"] = round(len(in_window) / (span_days / 7), 2)
+                    reading["value"] = round(len(in_window) / (covered / 7), 2)
             else:
                 if measure == "change-failure-rate":
                     population = in_window
@@ -1405,7 +1553,7 @@ def compute(
                 reading["value"] = None
                 if "aggregates" in reading:
                     reading["aggregates"] = {"median": None, "p85": None}
-            if window["period"][:4].isdigit():
+            if re.fullmatch(r"[0-9]{4}-[0-9]{2}", window["period"]):
                 reading["evidence"] = f"{EVENTS_DIR}/{window['period']}.jsonl"
             readings.append(reading)
 
@@ -1535,7 +1683,7 @@ def collect(
         state = {"id": f"{stage}_releases", "adapter": settings["source"], "status": "ok",
                  "last_sync": fmt_time(as_of)}
         try:
-            releases = stage_releases(root, stage, settings, events, known)
+            releases = stage_releases(root, stage, settings, events, known, checks_http)
         except SourceError as error:
             state.update(status=error.status, detail=error.detail)
             releases = []
@@ -1562,8 +1710,9 @@ def collect(
         events.setdefault(event["id"], event)
 
     tracker = config["work_items"]["source"]
-    if tracker in ("jira", "github"):
-        state = {"id": "work_items", "adapter": "jira-cloud" if tracker == "jira" else "github-issues",
+    if tracker in ("jira", "github", "pull_requests"):
+        state = {"id": "work_items",
+                 "adapter": {"jira": "jira-cloud", "github": "github-issues"}.get(tracker, "github-pulls"),
                  "status": "ok", "last_sync": fmt_time(as_of)}
         try:
             adapter: Any
@@ -1572,7 +1721,8 @@ def collect(
             else:
                 repository = github_repository(root, config["work_items"].get("repository", ""),
                                                "work_items.repository")
-                adapter = GitHubIssuesAdapter(http or github_http(), config, repository, branch_starts(root))
+                kind = GitHubIssuesAdapter if tracker == "github" else GitHubPullsAdapter
+                adapter = kind(http or github_http(), config, repository, branch_starts(root))
             since = previous_sources.get("work_items", {}).get("cursor")
             for event in adapter.work_item_events(since):
                 events[event["id"]] = event
@@ -1588,6 +1738,11 @@ def collect(
                 state["last_sync"] = prior["last_sync"]
         sources.append(state)
 
+    obligation_checks = config["obligations"]["names"] if config["obligations"]["source"] == "checks" else []
+    if obligation_checks and config["checks"]["source"] != "github":
+        sources.append({"id": "obligations", "adapter": "checks", "status": "not_configured",
+                        "last_sync": fmt_time(as_of), "detail": "obligations are read from checks, and checks.source is none"})
+        obligation_checks = []
     if config["checks"]["source"] == "github":
         state = {"id": "checks", "adapter": "github", "status": "ok", "last_sync": fmt_time(as_of)}
         try:
@@ -1596,24 +1751,39 @@ def collect(
             else:
                 reader = github_from_env(root, config)
             known = {e["ref"] for e in events.values() if e["type"] == "deployment.checked"}
+            obliged = {link for e in events.values() if e["type"].startswith("obligation.") and e["source"] == "github"
+                       for link in e.get("links", [])}
             horizon = as_of - timedelta(days=int(config["work_items"]["lookback_days"]))
             asked = 0
             for deployment in sorted(linked, key=lambda d: d["at"], reverse=True):
                 if asked >= CHECK_LOOKUPS_PER_RUN or deployment["at"] < horizon:
                     break
-                if deployment["ref"] in known or not re.fullmatch(r"[0-9a-f]{7,40}", deployment.get("sha", "")):
+                need_check = deployment["ref"] not in known
+                need_obligations = bool(obligation_checks) and deployment["ref"] not in obliged
+                if not (need_check or need_obligations) or not re.fullmatch(r"[0-9a-f]{7,40}", deployment.get("sha", "")):
                     continue
                 asked += 1
-                outcome = reader.result(deployment["sha"])
+                outcomes = reader.outcomes(deployment["sha"])
+                outcome = reader.result(deployment["sha"], outcomes) if need_check else None
                 if outcome:
                     check = check_event(deployment["ref"], deployment["at"], outcome, "github")
                     events[check["id"]] = check
+                if need_obligations:
+                    for event in obligations_from_outcomes(deployment, obligation_checks, outcomes):
+                        events[event["id"]] = event
         except SourceError as error:
             state.update(status=error.status, detail=error.detail)
             prior = previous_sources.get("checks", {})
             if prior.get("last_sync"):
                 state["last_sync"] = prior["last_sync"]
         sources.append(state)
+        if obligation_checks:
+            sources.append({"id": "obligations", "adapter": "checks", "status": state["status"],
+                            "last_sync": state["last_sync"]})
+
+    if "failed_checks" in config["failures"]["sources"]:
+        for event in failures_from_checks(events, linked):
+            events[event["id"]] = event
 
     incidents = [e for e in events.values() if e["type"] == "incident.opened"]
     resolved = {e["ref"]: e["at"] for e in events.values() if e["type"] == "incident.resolved"}
@@ -1868,7 +2038,7 @@ def record(root: Path, *recorded: dict[str, Any]) -> None:
 # The measures as RDF, in the terms of the ontology in ../ontology/
 
 ONTOLOGY_IRI = "https://dromologue.ai/ns/sloop#"
-ONTOLOGY_VERSION = "1.1.0"
+ONTOLOGY_VERSION = "1.2.0"
 MEASURE_TERMS = {
     "cycle-time": "CycleTime",
     "change-failure-rate": "ChangeFailureRate",
@@ -2018,6 +2188,8 @@ def init(root: Path, args: argparse.Namespace, ignore: bool = True) -> list[str]
             config["checks"]["repository"] = args.checks_repository
         if getattr(args, "check_name", None):
             config["checks"]["names"] = args.check_name
+        if getattr(args, "obligation_check", None):
+            config["obligations"] = {"source": "checks", "names": args.obligation_check}
         if args.handover_glob:
             config["deployments"]["handover_glob"] = args.handover_glob
         for stage in STAGES:
@@ -2252,8 +2424,9 @@ def main(argv: list[str] | None = None) -> int:
     p_init = commands.add_parser("init", help="write measures/config.json in this checkout and keep .env out of git")
     p_init.add_argument("--deployments", choices=["tags", "recorded", "handovers"], default="tags")
     p_init.add_argument("--tag-pattern", default="")
-    p_init.add_argument("--work-items", choices=["none", "jira", "github"], default="",
-                        help="the work tracker the stories are kept in, whatever hosts the code")
+    p_init.add_argument("--work-items", choices=["none", "jira", "github", "pull_requests"], default="",
+                        help="the work tracker the stories are kept in, whatever hosts the code;"
+                             " pull_requests treats each pull request as the work item")
     p_init.add_argument("--jira-project", action="append", default=[], help="a Jira project key; repeat for more")
     p_init.add_argument("--work-items-repository", default="",
                         help="owner/name of the GitHub repository holding the issues, if not origin")
@@ -2265,9 +2438,12 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--checks-repository", default="", help="owner/name, if origin is not the GitHub repository")
     p_init.add_argument("--check-name", action="append", default=[],
                         help="a check that counts, such as the CI job's name; repeat for more (default: every check)")
+    p_init.add_argument("--obligation-check", action="append", default=[],
+                        help="a CI check that encodes one selected obligation; repeat for more"
+                             " (default: obligations are read from the release handovers)")
     p_init.add_argument("--handover-glob", default="", help="where Ship's release handovers are kept")
     for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
-        p_init.add_argument(f"--{stage}-source", choices=["none", "tags", "recorded", "handovers"], default="none",
+        p_init.add_argument(f"--{stage}-source", choices=["none", "tags", "releases", "recorded", "handovers"], default="none",
                             help=f"how the record shows that {meaning}")
         p_init.add_argument(f"--{stage}-tag-pattern", default="", help=f"the tags that mark that {meaning}")
     p_init.add_argument("--force", action="store_true")
@@ -2279,6 +2455,10 @@ def main(argv: list[str] | None = None) -> int:
     p_status.add_argument("--json", action="store_true")
 
     commands.add_parser("validate", help="check the shared measures file and events against the schema")
+
+    p_dash = commands.add_parser("dashboard", help="write the measures dashboard as one self-contained HTML page")
+    p_dash.add_argument("--out", required=True, help="the file to write, such as site/measures.html")
+    p_dash.add_argument("--title", default="", help="the page's title (default: Delivery measures)")
 
     p_dep = commands.add_parser("record-deployment", help="record a production deployment as it happens")
     p_dep.add_argument("--ref", required=True, help="a release or deployment identifier")
@@ -2377,6 +2557,20 @@ def main(argv: list[str] | None = None) -> int:
             return "Valid." if not outcome["errors"] else f"{len(outcome['errors'])} problems."
         with_store(args, root, run, writes=False, message="")
         return 1 if outcome["errors"] else 0
+
+    if args.command == "dashboard":
+        out = Path(args.out).resolve()
+
+        def run(store: Store) -> str:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import dashboard  # noqa: PLC0415 - beside this script, loaded only for this command
+            if read_json(store.path / MEASURES_DIR / OUTPUT_FILE) is None:
+                raise SourceError("not_configured", "no measures file to draw; run collect first")
+            document, events = dashboard.load(store.path / MEASURES_DIR)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(dashboard.render(document, events, args.title), encoding="utf-8")
+            return f"Wrote {out}."
+        return with_store(args, root, run, writes=False, message="")
 
     if args.command == "record-deployment":
         at = parse_time(args.at) if args.at else now_utc()

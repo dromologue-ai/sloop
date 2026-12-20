@@ -8,7 +8,8 @@ description: >
   shipped past a failed check, and obligations discharged, tied together by a
   Skill-O ontology. A script computes every figure from dated events read
   out of git, release and deployment records, CI checks, the work tracker and
-  incidents, into a JSON file in the repository updated on a schedule. Works in any repository, with or without the rest of
+  incidents, into a JSON file in the repository updated on a schedule, and
+  draws them as a self-contained dashboard with a trend for every item. Works in any repository, with or without the rest of
   the S Loop. States six moves, each with its gate. Load when a team
   asks how its delivery is going, when the measures are being set up in a
   repository, when the measures file is stale, failing or missing, when a
@@ -17,10 +18,10 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.6.1"
+  version: "2.7.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.1.0"
+  ontology-version: "1.2.0"
   skill-o: "1.2"
 ---
 
@@ -36,16 +37,16 @@ which this skill reads as a deployment, is in
 
 | Measure | Reads | Needs |
 |---|---|---|
-| Cycle time | days from work started to production | git, deployments, a work tracker, Jira or GitHub Issues, chosen apart from where the code is hosted |
-| Time to version | hours from commit to a released version | git and a version signal: tags, the build pipeline or handovers |
+| Cycle time | days from work started to production | git, deployments, and the work items: Jira or GitHub Issues, chosen apart from where the code is hosted, or each pull request |
+| Time to version | hours from commit to a released version | git and a version signal: tags, published releases, the build pipeline or handovers |
 | Change lead time | hours from commit to production with full CI passed | git and deployments; check results where known |
-| Time to customer | hours from commit to a release to customers | git and a customer release signal: tags, the release pipeline or handovers |
+| Time to customer | hours from commit to a release to customers | git and a customer release signal: tags, published releases, the release pipeline or handovers |
 | Deployment frequency | production deployments per week | deployments |
-| Change failure rate | share of deployments that failed | deployments; reverts and hotfixes from git, or recorded failures |
+| Change failure rate | share of deployments that failed | deployments; reverts and hotfixes from git, releases shipped with a failed check, incidents, or recorded failures |
 | Rework rate | share of deployments that were unplanned | deployments and git |
 | Failed deployment recovery time | hours from a failed deployment to its recovery | deployments and failures |
 | Releases shipped past a failed check | share of deployments whose commit had a failed check | CI check results |
-| Obligations discharged | share of selected obligations whose check passed at release | the release handover's obligations line, or recordings |
+| Obligations discharged | share of selected obligations whose check passed at release | the release handover's obligations line, the CI check that encodes each obligation, or recordings |
 
 They are tied together by the S Loop ontology in
 [`ontology/`](ontology/ontology.ttl), written to the
@@ -60,8 +61,9 @@ checked.
 
 **Used alone.** None of this needs the other S Loop skills. A repository that
 keeps no obligations reads that measure as "no source", and a repository with
-no work tracker reads cycle time the same way; every other measure is read from
-git and the deployment record. Time to version and time to customer read
+no work items reads cycle time the same way; every other measure is read from
+git and the deployment record. A repository with no work tracker can read each
+pull request as the work item. Time to version and time to customer read
 "no source" until the team says how each is signalled. Where a move such as `S-ship-02` is named, read
 it as the practice it describes, in the ontology's label for it. The install
 skill, [`../sloop-measures-install/SKILL.md`](../sloop-measures-install/SKILL.md),
@@ -94,20 +96,27 @@ whenever it loads in a repository.
 
 **It needs:** a git repository with its full history, and a record of
 production deployments: release tags, a deployment step that records each one,
-or Ship's release handovers. Cycle time also needs a work tracker: Jira Cloud or
+or Ship's release handovers. Cycle time also needs work items: Jira Cloud or
 GitHub Issues, chosen apart from where the code and checks live, so a GitHub
-repository can keep its stories in Jira. Change failure rate and recovery time also need a record
-of failures: reverts, hotfixes, recorded rollbacks or incidents. Releases
-shipped past a failed check needs the CI platform's check results; the first
-adapter is GitHub. Obligations discharged needs the release handovers'
-obligations lines or recordings.
+repository can keep its stories in Jira, or each pull request where there is no
+tracker. Change failure rate and recovery time also need a record of failures:
+reverts, hotfixes, releases shipped with a failed check, recorded rollbacks or
+incidents. Releases shipped past a failed check needs the CI platform's check
+results; the first adapter is GitHub. Obligations discharged needs the release
+handovers' obligations lines, the CI checks that encode the obligations, or
+recordings. [`references/setup.md`](references/setup.md) says, measure by
+measure, what to set up so that every one reads.
 
 **It produces:** `measures/measures.json`, the readings, with the definitions
 they were read under, the state of each source and the quality of the data;
 and `measures/events/`, the dated events behind every reading, one file a
 month, including each S Loop step recorded with `record-step`, so a run can
-be read back step by step with its fixes. Optionally, a generated Confluence
-page for readers who do not read repositories.
+be read back step by step with its fixes. Every measure is read for each
+calendar month, each ISO week and the rolling 30 and 90 days, so a young
+repository has a weekly trend before it has a monthly one. `measures.py
+dashboard` draws all of it as one self-contained page, to the specification in
+[`references/dashboard.md`](references/dashboard.md). Optionally, a generated
+Confluence page for readers who do not read repositories.
 
 **One shared file, in the repository it measures.** A repository has one set
 of measures, kept in that repository on its remote: on the default branch, or
@@ -128,8 +137,9 @@ repository uses. The definitions are in
 criteria the script is tested against. The file's shape is
 [`references/measures.schema.json`](references/measures.schema.json). Setting
 up, secrets and the scheduled job are in [`references/setup.md`](references/setup.md).
-The script is [`scripts/measures.py`](scripts/measures.py), Python 3.10 or later
-with nothing to install, under the MIT licence in
+The script is [`scripts/measures.py`](scripts/measures.py), with the dashboard in
+[`scripts/dashboard.py`](scripts/dashboard.py), Python 3.10 or later with
+nothing to install, under the MIT licence in
 [`scripts/LICENSE`](scripts/LICENSE).
 
 **The script computes and the agent explains.** An agent running this skill
@@ -272,7 +282,11 @@ could not find, then runs `measures.py init` with those answers, which writes
 `measures/config.json` for the team to commit through its usual review, adds
 the scheduled job from [`references/workflow-example.yml`](references/workflow-example.yml),
 and runs `measures.py collect --dry-run` so the team sees the first readings
-and the data-quality figures before anything is committed. The steps, and how
+and the data-quality figures before anything is committed. It then reads the
+`sources` block and names every measure still reading "no source", with the
+source that would feed it, from "Making every measure readable" in setup.md,
+so that the team decides which to leave off rather than finding out from an
+empty dashboard. The steps, and how
 the secrets are kept, are in [`references/setup.md`](references/setup.md).
 
 ## When the measures are updated
@@ -329,7 +343,11 @@ script is tested against.
 [`references/measures.schema.json`](references/measures.schema.json), the shape
 of the measures file.
 [`references/setup.md`](references/setup.md), installing the skill, the
-configuration, the secrets, the scheduled job and the Confluence page.
+configuration, what each measure needs to be read, the secrets, the scheduled
+job, the dashboard and the Confluence page.
+[`references/dashboard.md`](references/dashboard.md), what the dashboard shows,
+the rules that keep it honest, and the acceptance criteria it is tested
+against.
 [`references/config-example.json`](references/config-example.json), a complete
 configuration.
 [`references/workflow-example.yml`](references/workflow-example.yml), the

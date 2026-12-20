@@ -34,8 +34,8 @@
     rdfs:label "The S Loop" ;
     skos:definition "The records a run of the S Loop keeps, the loop's own steps, skills, moves and working practices, and the measures that read the loop across many changes. Measures describe a team's system and never its people." ;
     owl:imports <https://dromologue.ai/ns/archetypes> ;
-    owl:versionInfo "1.1.0" ;
-    owl:versionIRI <https://dromologue.ai/ns/sloop/1.1.0> ;
+    owl:versionInfo "1.2.0" ;
+    owl:versionIRI <https://dromologue.ai/ns/sloop/1.2.0> ;
     dcterms:license <https://creativecommons.org/licenses/by/4.0/> ;
     dcterms:creator "dromologue.ai" ;
     sh:entailment <http://www.w3.org/ns/entailment/RDFS> .
@@ -236,7 +236,7 @@ sloop:ReadingStatuses a skos:ConceptScheme ; skos:prefLabel "Reading statuses"@e
 sloop:Readable a skos:Concept ; skos:inScheme sloop:ReadingStatuses ; skos:topConceptOf sloop:ReadingStatuses ; skos:prefLabel "Readable"@en ;
     skos:notation "ok" ; skos:definition "The sources answered and the evidence meets the minimum: the reading carries a value."@en .
 sloop:InsufficientEvidence a skos:Concept ; skos:inScheme sloop:ReadingStatuses ; skos:topConceptOf sloop:ReadingStatuses ; skos:prefLabel "Insufficient evidence"@en ;
-    skos:notation "insufficient_evidence" ; skos:definition "Fewer records than the minimum, or a period the record does not cover in full."@en .
+    skos:notation "insufficient_evidence" ; skos:definition "Fewer records than the minimum, or a period the record covers too little of to read."@en .
 sloop:Stale a skos:Concept ; skos:inScheme sloop:ReadingStatuses ; skos:topConceptOf sloop:ReadingStatuses ; skos:prefLabel "Stale"@en ;
     skos:notation "stale" ; skos:definition "The readings are older than the definition's maximum age."@en .
 sloop:SourceFailed a skos:Concept ; skos:inScheme sloop:ReadingStatuses ; skos:topConceptOf sloop:ReadingStatuses ; skos:prefLabel "Source failed"@en ;
@@ -450,7 +450,7 @@ sloop:ofMeasure a owl:ObjectProperty ; rdfs:label "of measure" ;
     rdfs:domain sloop:Reading ; rdfs:range sloop:Measure .
 
 sloop:period a owl:DatatypeProperty ; rdfs:label "period" ;
-    skos:definition "A calendar month, YYYY-MM, or a rolling window to the as-of date, rolling-Nd." ;
+    skos:definition "A calendar month, YYYY-MM, an ISO week, YYYY-Www, or a rolling window to the as-of date, rolling-Nd." ;
     rdfs:domain sloop:Reading ; rdfs:range xsd:string .
 
 sloop:readUnder a owl:DatatypeProperty ; rdfs:label "read under" ;
@@ -579,7 +579,7 @@ sloop:TimeToCustomer a sloop:Measure ; arc:typeName "measure" ;
 
 sloop:DeploymentFrequency a sloop:Measure ; arc:typeName "measure" ;
     rdfs:label "Deployment frequency" ;
-    sloop:measureId "deployment-frequency" ; sloop:definitionVersion "1.0.0" ;
+    sloop:measureId "deployment-frequency" ; sloop:definitionVersion "1.1.0" ;
     sloop:measureKind sloop:Count ; sloop:dimension sloop:Throughput ; sloop:unit "deployments per week" ;
     sloop:minimumEvidence 1 ; sloop:maximumAgeSeconds 604800 ;
     sloop:countsOver sloop:DeploymentSucceeded ;
@@ -588,7 +588,7 @@ sloop:DeploymentFrequency a sloop:Measure ; arc:typeName "measure" ;
 
 sloop:FailedDeploymentRecoveryTime a sloop:Measure ; arc:typeName "measure" ;
     rdfs:label "Failed deployment recovery time" ;
-    sloop:measureId "failed-deployment-recovery-time" ; sloop:definitionVersion "1.0.0" ;
+    sloop:measureId "failed-deployment-recovery-time" ; sloop:definitionVersion "1.1.0" ;
     sloop:measureKind sloop:Time ; sloop:dimension sloop:Throughput ; sloop:unit "hours" ;
     sloop:minimumEvidence 3 ; sloop:maximumAgeSeconds 604800 ;
     sloop:startsAt sloop:DeploymentSucceeded ; sloop:stopsAt sloop:FailureRecovered ;
@@ -598,7 +598,7 @@ sloop:FailedDeploymentRecoveryTime a sloop:Measure ; arc:typeName "measure" ;
 
 sloop:ChangeFailureRate a sloop:Measure ; arc:typeName "measure" ;
     rdfs:label "Change failure rate" ;
-    sloop:measureId "change-failure-rate" ; sloop:definitionVersion "1.0.0" ;
+    sloop:measureId "change-failure-rate" ; sloop:definitionVersion "1.1.0" ;
     sloop:measureKind sloop:Rate ; sloop:dimension sloop:Instability ; sloop:unit "percent" ;
     sloop:minimumEvidence 5 ; sloop:maximumAgeSeconds 604800 ;
     sloop:countsOver sloop:DeploymentSucceeded ;

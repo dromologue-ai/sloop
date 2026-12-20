@@ -131,6 +131,12 @@ Each of `stages.version` and `stages.customer` takes one source:
   `v*` for versions, `deploy-*` for production and `ga-*` for customer
   releases. Where the same tags mark two stop points, give both the same
   pattern: the two readings then match, which is itself a finding.
+- **`releases`.** Each release published on the code host marks the stop
+  point when it was published; drafts and pre-releases are left out, and a
+  `tag_pattern` narrows the releases read. Use it where publishing a release is
+  what makes a version available to the people it is for. The GitHub adapter
+  reads them with the job's `GITHUB_TOKEN`, from `GITHUB_REPOSITORY`, the
+  `origin` remote or the stage's `repository`.
 - **`recorded`.** The pipeline step that publishes a version, or releases to
   customers, records it as it happens:
 
@@ -204,9 +210,26 @@ the job's own `GITHUB_TOKEN` with `issues: read`, as in
 updated since the last run, and the readings say `source_failed` if the token
 cannot read them.
 
+## Work items: pull requests
+
+A team that keeps no work tracker can treat each pull request as the work
+item: set `work_items.source` to `pull_requests`, or run
+`init --work-items pull_requests`; the installer does this by default on
+GitHub when the commits name no tracker's keys. A pull request starts at the
+earlier of being opened and its first commit being written, and is done when
+merged; one closed without merging is never done. A squash merge titled with
+the pull request's number, `(#40)`, joins it to the deployment that ships it,
+so cycle time reads from opening the work to running in production. The
+adapter needs `pull-requests: read`, as in
+[workflow-example.yml](workflow-example.yml).
+
 ## Failures
 
-Reverts and hotfixes are read from git with no configuration. A rollback or an
+Reverts and hotfixes are read from git with no configuration. So is a release
+shipped with a failed check, once check results are read (below): it is a
+failure attributed to itself, recovered by the next release whose checks
+passed. `failures.sources` lists which of `reverts`, `hotfixes`,
+`failed_checks` and `recorded` are read; all four are on by default. A rollback or an
 incident with no tracker record is recorded with
 `measures.py record-failure --deployment <ref> --kind rollback --ref <id>`. To
 read incidents from Jira, set `failures.incident_jql`; an incident is
@@ -249,10 +272,50 @@ handover, written by Ship from the obligations file's selected set:
 <!-- sloop-obligations: {"release": "2026.12.1", "discharged": ["OB-01", "OB-02"], "outstanding": ["OB-03"]} -->
 ```
 
+Where each selected obligation is encoded as a check in CI, as S-scaffold-05
+asks, read them from the checks instead: set `obligations` to
+`{"source": "checks", "names": ["policy", "licences"]}`, or run `init` with
+`--obligation-check policy --obligation-check licences`. At each release a
+named check that passed on the released commit is discharged and one that
+failed or did not run is outstanding. Check results must be read
+(`checks.source`), since the same lookup serves both.
+
 A team not using the S Loop records the same at each release with
 `measures.py record-obligations --release <ref> --discharged OB-01,OB-02
 --outstanding OB-03`, or leaves the measure reading "no source", which affects
 nothing else.
+
+## Making every measure readable
+
+A measure reads "no source" until the record it is computed from is set up,
+and the dashboard draws no trend for it. To have every measure read, and every
+item of the dashboard show a trend, set up each of these:
+
+| Measure | Needs | Set up with |
+|---|---|---|
+| Cycle time | work items | `work_items.source`: `jira`, `github` or `pull_requests` |
+| Change lead time, deployment frequency, rework rate | deployments | `deployments.source`, with tags by default |
+| Time to version | the version stop point | `stages.version.source` |
+| Time to customer | the customer stop point | `stages.customer.source` |
+| Change failure rate, recovery time | failures | on by default; `checks.source` adds failed checks, `failures.incident_jql` or the `incident` label adds incidents |
+| Releases shipped past a failed check | check results | `checks.source` and `checks.names` |
+| Obligations discharged | obligations | the release handovers, or `obligations` with `source` `checks` |
+
+Then run `collect --dry-run` and read the `sources` block: every source should
+say `ok`. A reading that says `insufficient_evidence` is not a set-up fault; it
+fills in as the record grows, and the dashboard's weekly trend shows it
+growing. Recovery time in particular reads only once three failures have been
+recovered in a period, which a healthy repository may take a long time to
+reach.
+
+## The dashboard
+
+`measures.py dashboard --out <file>` writes the dashboard specified in
+[dashboard.md](dashboard.md): one HTML page with every measure's trend, the
+stages, where a change waits, the S Loop runs and the data quality, drawn from
+the shared store. It needs no server or network, so the nightly job can keep
+it as an artefact or publish it as a static page. A team building its own
+dashboard follows the same specification.
 
 ## The measures as RDF
 

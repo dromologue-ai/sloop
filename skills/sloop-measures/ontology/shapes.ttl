@@ -278,8 +278,8 @@ sloop:ReadingRule a sh:NodeShape ;
         sh:message "A reading reads exactly one measure."
     ] , [
         sh:path sloop:period ; sh:minCount 1 ; sh:maxCount 1 ;
-        sh:pattern "^([0-9]{4}-[0-9]{2}|rolling-[0-9]+d)$" ;
-        sh:message "A reading's period is a month, YYYY-MM, or a rolling window, rolling-Nd."
+        sh:pattern "^([0-9]{4}-[0-9]{2}|[0-9]{4}-W[0-9]{2}|rolling-[0-9]+d)$" ;
+        sh:message "A reading's period is a month, YYYY-MM, an ISO week, YYYY-Www, or a rolling window, rolling-Nd."
     ] , [
         sh:path sloop:readUnder ; sh:minCount 1 ; sh:maxCount 1 ;
         sh:pattern "^[0-9]+\\.[0-9]+\\.[0-9]+$" ;

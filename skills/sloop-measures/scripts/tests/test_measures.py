@@ -458,6 +458,17 @@ class SharedStore(unittest.TestCase):
         self.assertEqual(log.count("measures:"), 3)
         self.assertFalse((self.bob / "measures").exists())
 
+    def test_the_dashboard_is_drawn_from_the_shared_store(self):
+        # SPEC: AC-DASH-06
+        self.cli(self.alice.path, "collect")
+        with tempfile.TemporaryDirectory() as out:
+            page = Path(out) / "site" / "measures.html"
+            self.assertIn("Wrote", self.cli(self.bob, "dashboard", "--out", str(page), "--title", "Shop"))
+            text = page.read_text(encoding="utf-8")
+        self.assertIn("<title>Shop</title>", text)
+        self.assertIn("Change failure rate", text)
+        self.assertFalse((self.bob / "measures").exists())
+
     def test_without_a_remote_it_says_so_and_local_still_works(self):
         # SPEC: AC-STORE-03
         run(self.alice.path, "git", "remote", "remove", "origin")
@@ -700,15 +711,23 @@ class DeploymentFrequency(unittest.TestCase):
         r = reading(readings, "deployment-frequency", "rolling-30d")
         self.assertEqual((r["status"], r["n"], r["value"]), ("ok", 6, 1.4))
 
-    def test_quiet_month_reads_zero_and_uncovered_period_cannot_be_read(self):
+    def test_quiet_month_reads_zero_and_a_period_is_read_over_the_days_the_record_covers(self):
         # SPEC: AC-DF-02
         events = [deploy("v1", "2026-10-15T00:00:00Z"), deploy("v2", "2026-12-01T00:00:00Z")]
         readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
         november = reading(readings, "deployment-frequency", "2026-11")
         self.assertEqual((november["status"], november["value"]), ("ok", 0.0))
-        october = reading(readings, "deployment-frequency", "2026-10")
-        self.assertEqual((october["status"], october["value"]), ("insufficient_evidence", None))
-        self.assertEqual(reading(readings, "deployment-frequency", "rolling-90d")["status"], "insufficient_evidence")
+        october = reading(readings, "deployment-frequency", "2026-10")  # 17 days covered, one deployment
+        self.assertEqual((october["status"], october["value"]), ("ok", round(1 / (17 / 7), 2)))
+        self.assertEqual(reading(readings, "deployment-frequency", "rolling-90d")["status"], "ok")
+
+        young = [deploy("v1", "2026-12-12T00:00:00Z"), deploy("v2", "2026-12-14T00:00:00Z")]
+        readings, _ = m.compute(as_map(young), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        for period in ("rolling-30d", "2026-12"):  # four days covered
+            r = reading(readings, "deployment-frequency", period)
+            self.assertEqual((r["status"], r["value"]), ("insufficient_evidence", None))
+        week = reading(readings, "deployment-frequency", "2026-W51")  # covered in full to the as-of date
+        self.assertEqual(week["status"], "ok")
 
 
 class ReworkRate(unittest.TestCase):
@@ -923,3 +942,216 @@ class Percentile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WeeklyReadings(unittest.TestCase):
+    def test_every_measure_is_read_for_each_iso_week_of_the_record(self):
+        # SPEC: AC-PER-01
+        events = [deploy(f"v{i}", f"2026-11-{i:02d}T09:00:00Z") for i in range(20, 31)]
+        events += [deploy(f"w{i}", f"2026-12-{i:02d}T09:00:00Z") for i in range(1, 16)]
+        readings, _ = m.compute(as_map(events), m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        weeks = sorted({r["period"] for r in readings if "-W" in r["period"]})
+        self.assertEqual(weeks, ["2026-W47", "2026-W48", "2026-W49", "2026-W50", "2026-W51"])
+        for definition in m.DEFINITIONS:
+            self.assertEqual(len([r for r in readings if r["measure"] == definition["id"] and "-W" in r["period"]]), 5)
+        w48 = reading(readings, "deployment-frequency", "2026-W48")  # Monday 23 to Sunday 29 November
+        self.assertEqual((w48["status"], w48["n"], w48["value"]), ("ok", 7, 7.0))
+        self.assertNotIn("evidence", w48)
+        schema = m.load_schema()
+        for r in readings:
+            self.assertEqual(m.validate(r, {"$ref": "#/$defs/reading"}, schema), [])
+
+
+class FailedChecksAsFailures(unittest.TestCase):
+    def test_a_release_past_a_failed_check_failed_and_recovered_at_the_next_passing_one(self):
+        # SPEC: AC-CFR-05, AC-RT-04
+        deployments = [{"ref": f"v{i}", "at": m.parse_time(f"2026-12-0{i}T12:00:00Z")} for i in range(1, 6)]
+        events = as_map([deploy(d["ref"], m.fmt_time(d["at"])) for d in deployments])
+        for ref, kind in (("v1", "passed"), ("v2", "failed"), ("v3", "failed"), ("v4", "passed"), ("v5", "failed")):
+            check = m.check_event(ref, m.parse_time(events[f"deploy:{ref}"]["at"]), kind, "github")
+            events[check["id"]] = check
+        found = m.failures_from_checks(events, deployments)
+        failed = sorted(e["links"][0] for e in found if e["type"] == "failure.attributed")
+        self.assertEqual(failed, ["v2", "v3", "v5"])
+        recovered = {e["links"][0]: e["at"] for e in found if e["type"] == "failure.recovered"}
+        self.assertEqual(recovered, {"v2": "2026-12-04T12:00:00Z", "v3": "2026-12-04T12:00:00Z"})
+        events.update(as_map(found))
+        readings, quality = m.compute(events, m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        cfr = reading(readings, "change-failure-rate", "rolling-30d")
+        self.assertEqual((cfr["numerator"], cfr["denominator"], cfr["value"]), (3, 5, 60.0))
+        self.assertEqual(quality["failures_unrecovered"], 1)
+        rt = reading(readings, "failed-deployment-recovery-time", "rolling-30d")
+        self.assertEqual((rt["n"], rt["status"]), (2, "insufficient_evidence"))
+        schema = m.load_schema()
+        for event in found:
+            self.assertEqual(m.validate(event, {"$ref": "#/$defs/event"}, schema), [])
+
+
+class PullRequestsAsWorkItems(unittest.TestCase):
+    def test_each_pull_request_is_a_work_item_started_at_its_first_commit_and_done_at_merge(self):
+        # SPEC: AC-PR-01
+        pulls = [
+            {"number": 41, "title": "Client name here", "body": "Private notes", "created_at": "2026-12-02T10:00:00Z",
+             "updated_at": "2026-12-03T10:00:00Z", "merged_at": "2026-12-03T09:00:00Z"},
+            {"number": 42, "created_at": "2026-12-04T10:00:00Z", "updated_at": "2026-12-05T10:00:00Z",
+             "merged_at": None, "closed_at": "2026-12-05T10:00:00Z"},
+            {"number": 7, "created_at": "2025-01-01T10:00:00Z", "updated_at": "2025-01-02T10:00:00Z",
+             "merged_at": "2025-01-02T10:00:00Z"},
+        ]
+        firsts = {41: "2026-12-01T15:00:00Z", 42: "2026-12-04T11:00:00Z"}
+        calls = []
+
+        def http(method, path, body):
+            calls.append(path)
+            if "/commits" in path:
+                number = int(path.split("/pulls/")[1].split("/")[0])
+                return [{"commit": {"author": {"date": firsts[number]}, "message": "secret"}}]
+            return pulls if "page=1" in path else []
+        config = m.merge(m.DEFAULT_CONFIG, {"work_items": {"source": "pull_requests", "repository": "example/shop"}})
+        os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+        try:
+            found = {(e["ref"], e["type"]): e for e in m.GitHubPullsAdapter(http, config, "example/shop").work_item_events(None)}
+        finally:
+            os.environ.pop("SLOOP_MEASURES_NOW", None)
+        self.assertEqual(found[("GH-41", "work_item.started")]["at"], "2026-12-01T15:00:00Z")
+        self.assertEqual(found[("GH-41", "work_item.done")]["at"], "2026-12-03T09:00:00Z")
+        self.assertEqual(found[("GH-42", "work_item.started")]["at"], "2026-12-04T10:00:00Z")
+        self.assertNotIn(("GH-42", "work_item.done"), found)  # closed without merging
+        self.assertFalse(any(ref == "GH-7" for ref, _ in found))  # outside the lookback
+        text = json.dumps(list(found.values()))
+        self.assertNotIn("Client name here", text)
+        self.assertNotIn("secret", text)
+        # A squash merge's subject names the pull request, which carries the work item.
+        self.assertEqual(m.key_reader(config)("Add the export (#41)"), {"GH-41"})
+
+
+class PublishedReleases(unittest.TestCase):
+    def test_published_releases_mark_a_stop_point_and_drafts_do_not(self):
+        # SPEC: AC-SRC-04
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            repo.commit("start", "2026-12-01T08:00:00Z")
+            repo.tag("v1", "2026-12-01T09:00:00Z")
+            sha = repo.commit("add the export", "2026-12-02T08:00:00Z")
+            repo.tag("v2", "2026-12-02T09:00:00Z")
+            repo.tag("v3", "2026-12-02T09:30:00Z")
+            releases = [
+                {"tag_name": "v2", "published_at": "2026-12-03T09:00:00Z", "draft": False, "prerelease": False},
+                {"tag_name": "v3", "published_at": "2026-12-03T10:00:00Z", "draft": False, "prerelease": True},
+                {"tag_name": "v4", "published_at": None, "draft": True, "prerelease": False},
+                {"tag_name": "v1", "published_at": "2026-12-01T10:00:00Z", "draft": False, "prerelease": False},
+            ]
+            found = m.published_releases(repo.path, lambda method, path, body: releases if "page=1" in path else [],
+                                         "example/shop", "v*")
+        self.assertEqual(sorted((r["ref"], m.fmt_time(r["at"])) for r in found),
+                         [("v1", "2026-12-01T10:00:00Z"), ("v2", "2026-12-03T09:00:00Z")])
+        self.assertEqual(next(r["sha"] for r in found if r["ref"] == "v2"), sha)
+
+
+class ObligationsFromChecks(unittest.TestCase):
+    def test_each_named_check_is_an_obligation_discharged_when_it_passed(self):
+        # SPEC: AC-OB-03
+        outcomes = {"specs": "passed", "test": "failed", "analyse (python)": "passed"}
+        deployment = {"ref": "v1", "at": m.parse_time("2026-12-01T12:00:00Z")}
+        names = ["specs", "test", "analyse (python)", "licences"]
+        found = {e["ref"]: e["type"] for e in m.obligations_from_outcomes(deployment, names, outcomes)}
+        self.assertEqual(found, {"specs": "obligation.discharged", "test": "obligation.outstanding",
+                                 "analyse-python": "obligation.discharged", "licences": "obligation.outstanding"})
+        self.assertEqual(m.obligations_from_outcomes(deployment, names, {"specs": "pending"}), [])
+        events = as_map(m.obligations_from_outcomes(deployment, names, outcomes))
+        events.update(as_map([deploy("v1", "2026-12-01T12:00:00Z")]))
+        readings, _ = m.compute(events, m.DEFAULT_CONFIG, OK_SOURCES[:1], AS_OF)
+        r = reading(readings, "obligations-discharged", "2026-W49")
+        self.assertEqual((r["numerator"], r["denominator"]), (2, 4))
+
+    def test_obligation_checks_need_a_check_source(self):
+        # SPEC: AC-OB-03
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            repo.commit("start", "2026-12-01T08:00:00Z")
+            repo.tag("v1", "2026-12-01T09:00:00Z")
+            repo.config(obligations={"source": "checks", "names": ["specs"]})
+            result = m.collect(repo.path)
+        state = next(s for s in result["document"]["sources"] if s["id"] == "obligations")
+        self.assertEqual(state["status"], "not_configured")
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import dashboard as dash  # noqa: E402
+
+
+def dashboard_document(months: list[str], weeks: list[str]) -> dict:
+    readings = []
+    for definition in m.DEFINITIONS:
+        for period in ["rolling-30d", "rolling-90d", *months, *weeks]:
+            r = {"measure": definition["id"], "definition_version": definition["version"], "period": period,
+                 "value": 2.0, "n": 6, "status": "ok"}
+            if definition["measure_kind"] == "time":
+                r["aggregates"] = {"median": 2.0, "p85": 3.0}
+            readings.append(r)
+    return {"schema_version": m.SCHEMA_VERSION, "generated_at": "2026-12-16T00:00:00Z", "as_of": "2026-12-16",
+            "generator": {"name": "sloop-measures", "version": m.GENERATOR_VERSION},
+            "sources": [{"id": "deployments", "adapter": "tags", "status": "ok", "last_sync": "2026-12-16T00:00:00Z"}],
+            "definitions": [{k: v for k, v in d.items() if k != "requires"} for d in m.DEFINITIONS],
+            "readings": readings, "quality": {"deployments": 6, "deployments_without_work_items": 0.0,
+                                              "work_items_without_start": None, "failures_attributed": 0}}
+
+
+class Dashboard(unittest.TestCase):
+    EVENTS = [deploy(f"v{i}", f"2026-12-{i:02d}T12:00:00Z") for i in range(1, 7)] + [
+        {"id": "step:1", "type": "loop.step", "at": "2026-12-02T09:00:00Z", "source": "recorded",
+         "ref": "<b>042</b>", "kind": "scope", "links": []},
+        {"id": "step:2", "type": "loop.step", "at": "2026-12-02T15:00:00Z", "source": "recorded",
+         "ref": "<b>042</b>", "kind": "release", "links": []},
+    ]
+
+    def test_every_item_is_drawn_and_nothing_is_loaded_from_elsewhere(self):
+        # SPEC: AC-DASH-01
+        page = dash.render(dashboard_document(["2026-12"], ["2026-W49", "2026-W50", "2026-W51"]), self.EVENTS)
+        for definition in m.DEFINITIONS:
+            self.assertIn(f'id="m-{definition["id"]}"', page)
+        for heading in ("Stories", "Development", "Production", "Version", "Customer", "Where a change waits",
+                        "S Loop runs", "Sources", "Data quality"):
+            self.assertIn(heading, page)
+        for outside in ("<script", "<link", "@import", "src=", "url("):
+            self.assertNotIn(outside, page)
+
+    def test_weeks_until_the_record_holds_three_months(self):
+        # SPEC: AC-DASH-02
+        young = dash.render(dashboard_document(["2026-11", "2026-12"], ["2026-W50", "2026-W51"]), self.EVENTS)
+        self.assertIn("Cycle time by week", young)
+        old = dash.render(dashboard_document(["2026-10", "2026-11", "2026-12"], ["2026-W50", "2026-W51"]), self.EVENTS)
+        self.assertIn("Cycle time by month", old)
+        self.assertNotIn("Cycle time by week", old)
+
+    def test_too_little_evidence_is_an_open_marker_and_no_source_draws_no_trend(self):
+        # SPEC: AC-DASH-03
+        document = dashboard_document([], ["2026-W50", "2026-W51"])
+        for r in document["readings"]:
+            if r["measure"] == "rework-rate" and r["period"] == "2026-W50":
+                r.update(value=None, n=2, status="insufficient_evidence")
+            if r["measure"] == "obligations-discharged":
+                r.update(value=None, n=0, status="no_source")
+        page = dash.render(document, self.EVENTS)
+        card = page[page.index('id="m-rework-rate"'):page.index('id="m-releases-past-failed-check"')]
+        self.assertEqual(card.count('class="gap"'), 1)
+        self.assertIn("<td>insufficient evidence</td>", card)
+        self.assertNotIn("<td>0</td><td>2</td>", card)
+        none = page[page.index('id="m-obligations-discharged"'):]
+        self.assertIn("No source set up", none)
+        self.assertNotIn("<svg", none[:none.index("</article>")])
+
+    def test_every_chart_has_a_label_and_a_table(self):
+        # SPEC: AC-DASH-04
+        page = dash.render(dashboard_document([], ["2026-W50", "2026-W51"]), self.EVENTS)
+        charts = page.count("<svg ")
+        self.assertEqual(charts, page.count('role="img" aria-label="'))
+        # One table each, except that the three stop points share one and the runs chart sits beside the runs table.
+        self.assertEqual(page.count("<details>"), charts - 3)
+        self.assertIn("Median hours to each stop point by week, as a table", page)
+
+    def test_markup_in_a_record_is_shown_as_text(self):
+        # SPEC: AC-DASH-05
+        page = dash.render(dashboard_document([], ["2026-W51"]), self.EVENTS)
+        self.assertNotIn("<b>042</b>", page)
+        self.assertIn("&lt;b&gt;042&lt;/b&gt;", page)

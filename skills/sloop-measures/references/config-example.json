@@ -8,27 +8,62 @@
     "require_passed_checks": true
   },
   "stages": {
-    "version": { "source": "tags", "tag_pattern": "v*", "handover_glob": "" },
-    "customer": { "source": "recorded", "tag_pattern": "", "handover_glob": "" }
+    "version": {
+      "source": "tags",
+      "tag_pattern": "v*",
+      "handover_glob": ""
+    },
+    "customer": {
+      "source": "recorded",
+      "tag_pattern": "",
+      "handover_glob": ""
+    }
   },
   "work_items": {
     "source": "jira",
-    "project_keys": ["PAY", "OPS"],
-    "exclude_issue_types": ["Epic"],
+    "project_keys": [
+      "PAY",
+      "OPS"
+    ],
+    "exclude_issue_types": [
+      "Epic"
+    ],
     "lookback_days": 365
   },
   "failures": {
-    "sources": ["reverts", "hotfixes", "recorded"],
+    "sources": [
+      "reverts",
+      "hotfixes",
+      "failed_checks",
+      "recorded"
+    ],
     "hotfix_pattern": "(?i)^hotfix\\b",
     "attribution_window_days": 7,
     "incident_jql": "project = OPS AND issuetype = Incident"
   },
-  "windows_days": [30, 90],
+  "obligations": {
+    "source": "checks",
+    "names": [
+      "policy",
+      "licences"
+    ]
+  },
+  "windows_days": [
+    30,
+    90
+  ],
   "checks": {
     "source": "github",
-    "names": ["test", "coverage"],
+    "names": [
+      "test",
+      "coverage"
+    ],
     "repository": ""
   },
-  "confluence": { "page_id": "123456789" },
-  "store": { "branch": "" }
+  "confluence": {
+    "page_id": "123456789"
+  },
+  "store": {
+    "branch": ""
+  }
 }

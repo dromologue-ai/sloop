@@ -94,9 +94,18 @@ blocks a change.
 three stop points apart, each with its own signal that the team sets up: a
 version is released (time to version), the change is in production with its
 full CI passed (change lead time), and it is released to customers (time to
-customer). Each can be read from tags of its own pattern, recorded by a step in
-the build or release pipeline, or written in the release handover, and the
-installer asks which. The gaps between the three show where a change waits.
+customer). Each can be read from tags of its own pattern, from the releases
+published on the code host, recorded by a step in the build or release
+pipeline, or written in the release handover, and the installer asks which.
+The gaps between the three show where a change waits.
+
+Every measure is read for each calendar month, each ISO week and the rolling 30
+and 90 days, so a repository has a trend from its second week.
+`measures.py dashboard` draws them as one self-contained page with a trend for
+every item: the five stages, where a change waits, the ten measures and the
+S Loop runs. It needs no server, so the nightly job can keep it or publish it,
+and [dashboard.md](skills/sloop-measures/references/dashboard.md) specifies it
+for a team that would rather build its own.
 
 The quickest route is the install skill. Install the two measures skills where
 your agent reads skills, open the repository you want measured, and ask the
@@ -123,7 +132,8 @@ and its measures work the same in any repository.
 
 No adapter assumes the others' platform. Stories can be read from Jira Cloud
 or GitHub Issues, chosen apart from where the code is hosted, so a GitHub
-repository can keep its stories in Jira; check results come from GitHub, and a
+repository can keep its stories in Jira, or, with no tracker, each pull request
+is read as the work item; check results come from GitHub, and a
 Confluence page can be generated from the readings. The installer asks where
 the stories are kept.
 
@@ -200,8 +210,8 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 2.5.0. Dromologue maintains the S Loop in its own source and
-publishes each release here. The version is in each skill's front matter.
+This is S Loop 2.7.0. Each release is tagged here, and each skill's version is
+in its front matter.
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 Every pull request needs the maintainer's approval before it merges.
 
