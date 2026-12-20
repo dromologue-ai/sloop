@@ -1047,6 +1047,28 @@ class PublishedReleases(unittest.TestCase):
                          [("v1", "2026-12-01T10:00:00Z"), ("v2", "2026-12-03T09:00:00Z")])
         self.assertEqual(next(r["sha"] for r in found if r["ref"] == "v2"), sha)
 
+    def test_a_collection_from_published_releases_writes_valid_events(self):
+        # SPEC: AC-SRC-04
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            for day in range(1, 4):
+                repo.commit(f"change {day}", f"2026-12-0{day}T08:00:00Z")
+                repo.tag(f"v{day}", f"2026-12-0{day}T09:00:00Z")
+            repo.config(stages={"customer": {"source": "releases", "tag_pattern": "v*", "repository": "o/r"}})
+            releases = [{"tag_name": f"v{day}", "published_at": f"2026-12-0{day}T10:00:00Z",
+                         "draft": False, "prerelease": False} for day in range(1, 4)]
+            os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+            try:
+                result = m.collect(repo.path, checks_http=lambda method, path, body:
+                                   releases if "/releases" in path and "page=1" in path else [])
+            finally:
+                os.environ.pop("SLOOP_MEASURES_NOW", None)
+            m.write_events(repo.path, result["events"])
+            m.write_document(repo.path, result["document"])
+            self.assertEqual(m.validate_all(repo.path), [])
+        customer = [e for e in result["events"].values() if e["type"] == "customer.released"]
+        self.assertEqual((len(customer), {e["source"] for e in customer}), (3, {"github"}))
+
 
 class ObligationsFromChecks(unittest.TestCase):
     def test_each_named_check_is_an_obligation_discharged_when_it_passed(self):
