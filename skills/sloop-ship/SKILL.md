@@ -14,10 +14,10 @@ description: >
   change. The loop as a whole is in the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.5.2"
+  version: "2.6.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.3.0"
+  ontology-version: "1.4.0"
   skill-o: "1.2"
 ---
 
@@ -74,10 +74,35 @@ evidence are committed in the repository the change is made in. Record each
 step with `measures.py record-step --change <id> --step <step>` as it ends:
 `build` when the implementation passes, `review` when the reviewer reports
 (linking each finding, such as `--link F-01`), `fix` for each finding or
-failed check answered (linking what it answers), `release` when the version
-is out (linking it, such as `--link v1.4.0`), and `verdict` when the
-hypothesis is settled. A run whose fixes are not recorded reads as cleaner than
-it was.
+failed check answered (linking what it answers), `release` when the release
+is real (below), and `verdict` when the hypothesis is settled. Record each
+step as it ends; one recorded later gives `--at` and `--reason` and is marked
+as backfilled, and one recorded wrongly is withdrawn with `--withdraw` and
+recorded again, never edited. A run whose fixes are not recorded reads as
+cleaner than it was.
+
+**A release is real before it is recorded.** Record `release` only after
+seeing two things: the merge commit on the default branch, and the published
+release or deployment that carries it. Link both, such as
+`--link <merge commit> --link v1.4.0`. A pull request with auto-merge switched
+on is not merged, a closed pull request cancels its merge, and a release job
+still running has published nothing; none of them is a release. A change that
+ships with no version of its own, such as a small follow-up between two
+versions, records `release` at its merge commit, linking the pull request, and
+its commits count towards the next version.
+
+**Releases come from the pipeline.** A release is cut by the repository's own
+pipeline when a merge raises the version, never by hand from a person's machine
+or from an agent session: a release made by hand is one nobody can repeat or
+audit, and an agent session may not be allowed to make one at all. A minimal
+workflow is in [`references/release-workflow.yml`](references/release-workflow.yml);
+it tags and publishes the version a merge to the default branch states, and
+does nothing when that version is already out. It is the workflow this
+skill's own repository releases with, and it reads the version from the
+README's line "This is S Loop X.Y.Z."; point that one `sed` at wherever your
+repository states its version. Where two changes are in
+flight, the second merges only once the first's release has published, so two
+release jobs never run on the same version line.
 
 ## Principles
 
@@ -164,11 +189,15 @@ its evidence and its filed bundle, and records the outcome.
 **S-ship-04. The release is instrumented so the hypothesis can be settled
 against real signal.**
 - *Gate:* before the release, the signal that will settle the hypothesis is
-  identified, and after it, that signal is being collected.
+  identified, and after it, that signal is being collected. The release
+  record links the merge commit on the default branch and the published
+  release or deployment, both seen before the release was recorded, and the
+  release was cut by the repository's pipeline, not by hand.
 - *Read off:* the release record.
 - *Rests on:* principle 2.
 - What will tell us the hypothesis was right, and when will it say so?
 - If nothing changes in that signal, what does that mean?
+- Where is the merge commit, and where is the release it went out in?
 
 **S-ship-05. The verdict is recorded and written as the next Scope.**
 - *Gate:* the release record carries a verdict read from the identified signal, and
@@ -222,11 +251,14 @@ build it, and every finding is answered with a fix or a reason.**
   not the builder's working notes, and lists each finding with its severity and
   either the fix, or the evidence that it was checked and is wrong. A finding of
   the highest severity is fixed before release or the release record says who
-  accepted it and why.
-- *Read off:* the release record.
+  accepted it and why. The reviewer checks the oracle's list of inputs for
+  each check against what the check actually reads, and an input with no
+  planted defect against it is a finding.
+- *Read off:* the release record, and the oracle table in the plan.
 - *Rests on:* principle 7.
 - Who read this who did not write it, and what did they read it against?
 - Which finding did you agree with before checking it?
+- Which input does this check read that no planted defect touched?
 
 **S-ship-10. No claim that something is done, fixed or passing is made without
 the output of a check run after the last change.**

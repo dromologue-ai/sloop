@@ -13,10 +13,10 @@ description: >
   the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.3.2"
+  version: "2.4.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.3.0"
+  ontology-version: "1.4.0"
   skill-o: "1.2"
 ---
 
@@ -63,11 +63,20 @@ amendment the hypothesis forced.
 cites the principle that holds it, and a constraint the constitution does not
 hold is added to it with a version and a date.
 
+**Claim the identifiers first.** Before anything else is written, Scope
+claims the change number and the numbers the change will use (its new
+requirement and task numbers, and its planned version) by recording the
+`scope` step with them:
+`measures.py record-step --change <id> --step scope --claim <REQ-id> --claim <task id> --claim <version>`.
+Where another run already holds one, the command refuses and names that run;
+take the next free number and record again. Two runs opened at once otherwise
+both take "the next number", and one of them renumbers everything it wrote.
+
 **Kept in the repository, and recorded.** The step's artefact is committed in
 the repository the change is made in, never kept only in a chat or a document
-elsewhere. Once the Scope artefact is written, record the step with
-`measures.py record-step --change <id> --step scope` (see
-[`../sloop-method/SKILL.md`](../sloop-method/SKILL.md)).
+elsewhere. The `scope` step recorded with the claims marks the start of the
+run; record it again, with the same claims, if the Scope artefact changes them
+(see [`../sloop-method/SKILL.md`](../sloop-method/SKILL.md)).
 
 ## Principles
 
@@ -220,6 +229,7 @@ In / out: in, upload of one JPEG or PNG that appears in followers' feeds; out, a
 Success / kill: success, 30% of active users upload within a fortnight and p95 upload-to-visible is under four seconds; kill, under 10% upload at all, and the feature is abandoned.
 Constraints: uploads are served from a separate origin (constitution, security 1); one module owns blob access (constitution, architecture 1).
 Practices: spine on; conversation reduced (outcome stated); second reader of the plan on (personal data); vertical slices on; review focus on (accepts uploads); calls recorded off (built by a person).
+Claimed: change 042; REQ-001, REQ-020, REQ-070; tasks T-01 to T-05; version 1.4.0.
 ```
 
 **The constitution is standing input.** Look for it first, at

@@ -103,8 +103,10 @@ Every measure is read for each calendar month, each sprint of two weeks (its
 start and length set in the configuration) and the rolling 30 and 90 days, so a
 repository has a trend from its second sprint.
 `measures.py dashboard` draws them as one self-contained page with a trend for
-every item: the five stages, where a change waits, the ten measures and the
-S Loop runs. It needs no server, so the nightly job can keep it or publish it,
+every item: the five stages, where a change waits, the ten measures, the
+S Loop runs and the runs still waiting for a verdict, and it says how old its
+readings are. It needs no server, and the nightly job writes it into the store
+beside the readings, so a team can open or publish it with nothing else running,
 and [dashboard.md](skills/sloop-measures/references/dashboard.md) specifies it
 for a team that would rather build its own.
 
@@ -125,9 +127,12 @@ python3 skills/sloop-measures-install/scripts/install.py --target path/to/repo
 The first command changes nothing and says what the second will do. Neither
 commits or pushes: review and merge the files it writes as you would any
 change. Once merged, the nightly job keeps one shared measures file,
-`measures/measures.json`, in the repository it measures, on the default branch
-or on a branch of its own, and every person, agent, job and dashboard reads and
-updates that copy. Every artefact of a run, and each step of it as it ends,
+`measures/measures.json`, in the repository it measures, on a branch of its own
+(`measures`, so a protected default branch never refuses it), and every person,
+agent, job and dashboard reads and updates that copy. The steps of each run are
+recorded as they end: the `scope` step claims the change's numbers so two runs
+in parallel cannot take the same ones, a step recorded late is marked as a
+backfill, and a wrong one is withdrawn, never edited. Every artefact of a run, and each step of it as it ends,
 fixes included, is kept in the repository the change is made in, so the loop
 and its measures work the same in any repository.
 
@@ -178,7 +183,7 @@ pass `--skills-dir` to choose another.
 Every skill is compatible with [Skill-O](https://skill-ontology.ai/) 1.2, the
 open standard for declaring what a skill is about in a formal ontology. All
 eight carry the same ontology, the S Loop ontology
-(`https://dromologue.ai/ns/sloop#`, version 1.1.0), and because they share its
+(`https://dromologue.ai/ns/sloop#`, version 1.4.0), and because they share its
 IRI and major version, Skill-O treats them as one practice: a set of skills
 that agree on what the things they talk about are.
 
@@ -211,7 +216,7 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 2.9.0. Each release is tagged here, and each skill's version is
+This is S Loop 2.10.0. Each release is tagged here, and each skill's version is
 in its front matter. A merge to main that raises the version on this line is
 published as a release by the `release` workflow, with the merge's message as
 its notes.

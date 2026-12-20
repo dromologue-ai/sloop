@@ -1,10 +1,13 @@
 # The nightly measures job for GitHub Actions. Copy to .github/workflows/measures.yml
 # in the repository being measured, and set MEASURES_SCRIPT to where the skill sits.
 #
-# The script fetches the default branch, updates the one shared measures file in a
-# temporary worktree, and pushes it straight back with a commit starting
-# "measures:". It commits only when a reading or a source's state changed, and a
-# measurement never fails the job.
+# The script fetches the store's branch (measures, unless the configuration names
+# another), updates the one shared measures file in a temporary worktree, and
+# pushes it straight back with a commit starting "measures:". Nothing is pushed
+# to the default branch, so branch protection there needs no exception. It
+# commits only when a reading or a source's state changed, or on a new day, and a
+# measurement never fails the job. The dashboard page is written beside the
+# readings, so the store branch holds the page the next morning.
 #
 # Secrets (Settings, Secrets and variables, Actions): JIRA_BASE_URL, JIRA_EMAIL,
 # JIRA_API_TOKEN for a read-only service account, only if work items come from Jira;
@@ -60,15 +63,11 @@ jobs:
         run: python3 "$MEASURES_SCRIPT" status >> "$GITHUB_STEP_SUMMARY"
 
       # The dashboard, one self-contained page drawn from the shared measures
-      # (references/dashboard.md). Kept as the run's artefact here; publish it
-      # wherever the team reads pages, such as GitHub Pages.
-      - name: Write the dashboard
-        run: python3 "$MEASURES_SCRIPT" dashboard --out "$RUNNER_TEMP/measures/index.html"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: measures-dashboard
-          path: ${{ runner.temp }}/measures/index.html
+      # (references/dashboard.md), written into the store as
+      # measures/dashboard.html beside measures.json. Open it from the store
+      # branch, or publish that file wherever the team reads pages.
+      - name: Write the dashboard into the store
+        run: python3 "$MEASURES_SCRIPT" dashboard --store
 
       # Uncomment to publish the generated Confluence page after each collection.
       # - name: Publish to Confluence

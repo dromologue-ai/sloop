@@ -239,3 +239,27 @@ class SprintCadence(unittest.TestCase):
             config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(config["sprints"], {"start": "2026-01-07", "length_days": 21})
         self.assertIn("Sprints: 3 weeks each, one starting 2026-01-07", output)
+
+
+class StoreBranch(unittest.TestCase):
+    def test_the_store_goes_on_a_branch_of_its_own_unless_the_team_says_otherwise(self):
+        # SPEC: AC-INST-11
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            repo.commit("Add step 1", "2026-12-01T08:00:00Z")
+            repo.tag("v1.0.0", "2026-12-01T12:00:00Z")
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none", "--plan")
+            self.assertEqual(code, 0, output)
+            self.assertIn("Measures store: a branch of its own, measures", output)
+            self.assertIn("--store-on-default-branch", output)
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none")
+            self.assertEqual(code, 0, output)
+            config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual(config["store"]["branch"], "measures")
+            self.assertIn("on the measures branch", output)
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none",
+                               "--store-on-default-branch", "--force")
+            self.assertEqual(code, 0, output)
+            config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["store"]["branch"], "")
+        self.assertIn("on the default branch", output)

@@ -31,7 +31,11 @@ On each change the gate checks that the harness runs, that a seeded violation
 of the contract turns it red, that each selected obligation's check turns red
 on a seeded violation of that obligation, and that the empty skeleton is green
 with the seeds removed. It is read off the suite and the record of the seeded
-run.
+run. Each check is shown red once for each kind of input it reads, not once in
+total, and a gate with a floor or a baseline has its threshold measured on the
+kind of run that enforces it: a scanner's floor read from a pull request can
+fail on the default branch, where the same scanner scores some checks
+differently.
 
 Across changes [obligations discharged](../measures/obligations-discharged.md)
 lists this move as evidence. A check that cannot fail reports every obligation

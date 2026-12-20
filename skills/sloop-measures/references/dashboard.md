@@ -11,9 +11,12 @@ python3 <skill>/scripts/measures.py dashboard --out site/measures.html --title "
 It reads the repository's own measures store, the same one every other command
 reads, and writes one HTML page that needs no server, script or network: every
 chart is inline SVG, and every chart has a table beside it that says the same
-in text. Open it from disk, attach it to a release, or publish it as a static
-page from the scheduled job (the step is at the foot of
-[workflow-example.yml](workflow-example.yml)). A team that builds its own
+in text. The nightly job writes it into the store itself, as
+`measures/dashboard.html` beside `measures.json` (`dashboard --store`, in
+[workflow-example.yml](workflow-example.yml)), so a team can open it from the
+store branch or publish that file as a static page with nothing else running.
+It can also be written anywhere with `--out`, opened from disk or attached to a
+release. A team that builds its own
 dashboard, in a BI tool or a page of its own, builds it to this specification
 and checks it against the acceptance criteria at the end.
 
@@ -64,7 +67,7 @@ readable", says which source each item needs.
 | Item | Shows now | Trend | Read from |
 |---|---|---|---|
 | Headline | The rolling 30-day change lead time, time to version, time to customer and change failure rate, in one sentence | none; each has its own card | readings |
-| Reading date | `as_of` and the generator's name and version | none | measures file |
+| Reading date | `as_of`, when the store was last collected, and the generator's name and version; a warning above everything else when the readings are more than two days old | none | measures file |
 | Stories | Work items started in the 30 days to the reading | count per period | `work_item.started` |
 | Development | Commits shipped in the 30 days | count per period | `change.committed` without a `kind` |
 | Production | Deployments in the 30 days | count per period | `deployment.succeeded` |
@@ -72,7 +75,7 @@ readable", says which source each item needs.
 | Customer | Releases to customers in the 30 days | count per period | `customer.released` |
 | Where a change waits | The rolling 30-day median time to production, to a version and to customers | each stop point's median per period | readings of change lead time, time to version, time to customer |
 | Each of the ten measures | The rolling 30-day reading, its n, and its difference from the rolling 90-day reading, coloured by whether the move is better or worse for that measure | the reading per period, the 85th percentile for times, and the evidence (n) behind each period | readings |
-| S Loop runs | Each change's run: when each step last ended, the review's findings, the number of fixes, the hours from Scope to Release | time from Scope to Release per run, with its fixes | `loop.step` events |
+| S Loop runs | Each change's run: when each step last ended, with backfilled steps marked, the review's findings, the number of fixes, the hours from Scope to Release; and the runs released with no verdict, with how long each has waited | time from Scope to Release per run, with its fixes | `loop.step` events, less those withdrawn |
 | Sources | Each source, its adapter, its status and when it last answered | none | `sources` |
 | Data quality | The counts that say how far a reading can be trusted | none | `quality` |
 
@@ -104,6 +107,13 @@ discharged, where it is higher.
 6. **Data, never markup.** Every value read from the files is escaped before
    it reaches the page, so nothing in a record can change the page.
 7. **No names.** The page shows keys, times and counts, as the files do.
+8. **Its own age, said first.** The page says when the store was last
+   collected, and when that is more than two days before the page is drawn it
+   says so above everything else, so a page whose nightly job stopped is not
+   read as current.
+9. **Withdrawn is gone, backfilled is marked.** An event withdrawn with
+   `event.withdrawn` is left out of every count; a step recorded after the
+   event is marked as backfilled wherever its time is shown.
 
 ## Acceptance criteria
 
@@ -125,3 +135,8 @@ discharged, where it is higher.
   shows it as text.
 - **AC-DASH-06.** `measures.py dashboard` reads the shared store, as every
   other command does, and writes the page where it is told.
+- **AC-DASH-07.** Given a store collected three days before the page is drawn,
+  the page says when it was collected and carries a stale warning, and one
+  collected the same day carries none; a run released with no verdict appears
+  in the list of open runs with the days it has waited; a backfilled step is
+  marked in the runs table; and a withdrawn step is not shown.

@@ -286,6 +286,11 @@ def install(args: argparse.Namespace) -> list[str]:
                            "read from the release handovers; name the CI check that encodes each obligation "
                            "with --obligation-check where there are none"),
         sprint_line(args),
+        "Measures store: " + ("the default branch, as asked (the nightly job must be allowed to push to it)"
+                              if args.store_on_default_branch else
+                              "a branch of its own, measures, in this repository, so nothing is pushed to the default "
+                              "branch; ask the team before using the default branch instead "
+                              "(--store-on-default-branch)"),
     ]
     if args.sprint_weeks:
         args.sprint_days = args.sprint_weeks * 7
@@ -328,7 +333,9 @@ def install(args: argparse.Namespace) -> list[str]:
         copy_skill(source, target)
     script = target / "scripts" / "measures.py"
 
-    init = ["init", "--deployments", deployments, "--tag-pattern", pattern, "--checks", checks]
+    # The configuration is written to the checkout, for the team's review; the store itself is started on
+    # the branch it names by the first nightly collection.
+    init = ["--local", "init", "--deployments", deployments, "--tag-pattern", pattern, "--checks", checks]
     if args.handover_glob or found["handover_glob"]:
         init += ["--handover-glob", args.handover_glob or found["handover_glob"]]
     init += ["--work-items", tracker]
@@ -346,6 +353,8 @@ def install(args: argparse.Namespace) -> list[str]:
         init += [f"--{stage}-source", source]
         if pattern_for:
             init += [f"--{stage}-tag-pattern", pattern_for]
+    if args.store_on_default_branch:
+        init.append("--store-on-default-branch")
     if args.force:
         init.append("--force")
     result = measures(root, script, *init)
@@ -369,7 +378,8 @@ def install(args: argparse.Namespace) -> list[str]:
         "Next:",
         f"  Commit {skills_dir}/{SKILL}/, measures/config.json, .gitignore"
         + (f" and {WORKFLOW}" if ci == "github" else "") + " through your usual review.",
-        "  Once merged, the nightly job keeps one shared measures file on the default branch.",
+        "  Once merged, the nightly job keeps one shared measures file, and the dashboard page beside it, "
+        + ("on the default branch." if args.store_on_default_branch else "on the measures branch."),
     ]
     if tracker == "jira":
         done.append("  Add JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN as repository secrets for a read-only account.")
@@ -405,6 +415,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--obligation-check", action="append", default=[],
                         help="a CI check that encodes one selected obligation; repeat for more")
     parser.add_argument("--ci", choices=["none", "github"], default="", help="write the nightly job for this CI")
+    parser.add_argument("--store-on-default-branch", action="store_true",
+                        help="keep the measures on the default branch rather than a branch of their own")
     parser.add_argument("--force", action="store_true", help="replace an existing configuration and job")
     parser.add_argument("--detect", action="store_true", help="print what the repository shows, as JSON, and stop")
     args = parser.parse_args(argv)

@@ -24,7 +24,9 @@ review repeats the build's own blind spots.
 
 On each change the gate checks that the release record names a reviewer who is
 not the builder, states what they were given, and lists each finding with its
-severity and its answer. It is read off the release record.
+severity and its answer, and that the reviewer checked the oracle's list of
+inputs for each check against what the check reads. It is read off the release
+record.
 
 Across changes [change failure rate](../measures/change-failure-rate.md) lists
 this move as evidence. Faults an independent reviewer would have caught reach

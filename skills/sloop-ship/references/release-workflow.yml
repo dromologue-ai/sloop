@@ -1,0 +1,46 @@
+name: release
+
+# Publishes a release when a merge to main raises the version the README
+# states ("This is S Loop X.Y.Z."). The tag and the release are made here, by
+# the repository's own token, so nobody needs a machine of their own to ship.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Read the version the README states
+        id: version
+        run: |
+          version=$(sed -n 's/^This is S Loop \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\..*/\1/p' README.md | head -1)
+          if [ -z "$version" ]; then
+            echo "README.md states no version as 'This is S Loop X.Y.Z.'" >&2
+            exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: Publish the release if its tag does not exist yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
+            echo "$TAG is already released; nothing to do."
+            exit 0
+          fi
+          git log -1 --format=%B "$GITHUB_SHA" | sed '/^Co-Authored-By:/d;/^Claude-Session:/d' > notes.md
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md
+          echo "Published $TAG at $GITHUB_SHA."

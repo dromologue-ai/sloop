@@ -18,10 +18,10 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.8.0"
+  version: "2.9.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.3.0"
+  ontology-version: "1.4.0"
   skill-o: "1.2"
 ---
 
@@ -115,14 +115,27 @@ be read back step by step with its fixes. Every measure is read for each
 calendar month, each sprint of two weeks (set by `sprints` in the
 configuration) and the rolling 30 and 90 days, so a young repository has a
 trend from its second sprint. `measures.py
-dashboard` draws all of it as one self-contained page, to the specification in
-[`references/dashboard.md`](references/dashboard.md). Optionally, a generated
-Confluence page for readers who do not read repositories.
+dashboard --store` draws all of it as one self-contained page, to the
+specification in [`references/dashboard.md`](references/dashboard.md), and
+keeps it in the store as `measures/dashboard.html`, beside the readings; the
+page and `status` both say when the store was last collected, and flag
+readings more than two days old. Optionally, a generated Confluence page for
+readers who do not read repositories.
+
+**The step record is guarded, because it is the one source written by hand.**
+The `scope` step claims the change number and the requirement, task and
+version numbers the run will use, and a claim already held by an open run is
+refused with that run named. Every step keeps when it was recorded, and one
+recorded more than five minutes after it ended is marked as backfilled, with
+its reason. A wrong event is withdrawn with `record-step --withdraw`, never
+edited or deleted, and `validate` fails on a duplicate identifier or two runs
+that clash. Nobody edits the store by hand.
 
 **One shared file, in the repository it measures.** A repository has one set
-of measures, kept in that repository on its remote: on the default branch, or
-on a branch of its own named in `store.branch` where the default branch takes
-no outside files. Every person, agent session and scheduled job reads and
+of measures, kept in that repository on its remote, on a branch of its own,
+`measures`, so that a protected default branch never refuses the nightly job
+(`init --store-on-default-branch` keeps it on the default branch where a team
+asks for that, and `move-store` moves such a store to its own branch). Every person, agent session and scheduled job reads and
 updates that copy, and a dashboard reads it from there. No other repository,
 service or dashboard keeps a copy of its own, so the measures work the same in
 any repository. The script fetches it into a temporary

@@ -24,12 +24,12 @@ python3 .claude/skills/sloop-measures/scripts/measures.py --help
 
 ## One shared measures file, on the remote
 
-A repository has one set of measures, and it lives on the remote, normally on
-the default branch, in `measures/`. Nobody keeps a private copy. Every command
-that reads or writes the measures, from a developer's machine, an agent session
-or the scheduled job:
+A repository has one set of measures, and it lives on the remote, in the same
+repository, in `measures/` on a branch of its own, `measures`. Nobody keeps a
+private copy. Every command that reads or writes the measures, from a
+developer's machine, an agent session or the scheduled job:
 
-1. fetches the remote's default branch and its tags;
+1. fetches the store's branch, the default branch and the tags;
 2. checks that branch out into a temporary worktree, so the person's own
    working tree, branch and uncommitted changes are never touched;
 3. reads the shared `measures/` files there, and for a command that writes,
@@ -39,26 +39,42 @@ or the scheduled job:
    fetches again, recomputes from the newer copy and retries, up to three times;
 5. removes the worktree.
 
-`status` and `validate` therefore always report the remote's copy. Where a
-branch protection rule refuses the push, the command says so and exits without
-failing anything; set `store.branch` in `measures/config.json` to a branch the
-job may push to, such as `measures`, and every command will use that branch
-instead.
+`status` and `validate` therefore always report the remote's copy.
 
-The store is always in the repository being measured. Where its default branch
-may not take outside files at all, keep the measures, their configuration
-included, on a branch of their own from the start:
+**The store's place is a branch of its own.** Most teams protect their default
+branch, and a job that writes readings to it every night is refused. So
+`init` keeps the measures, their configuration included, on the `measures`
+branch from the first command:
 
 ```text
-python3 <skill>/scripts/measures.py --branch measures init --tag-pattern 'v*'
-python3 <skill>/scripts/measures.py --branch measures collect
+python3 <skill>/scripts/measures.py init --tag-pattern 'v*'
+python3 <skill>/scripts/measures.py collect
 ```
 
 The first command starts the branch empty, with only `measures/` in it, and
-pushes it; nothing on the default branch changes. Changes, reverts and
-hotfixes are still read from the default branch. A dashboard that shows
-several repositories reads each one's `measures/` from its own store and keeps
-no copy of its own.
+pushes it; nothing on the default branch changes, and no command after it
+needs a flag to find the store. Changes, reverts and hotfixes are still read
+from the default branch. `--branch <name>` names another branch. A team that
+wants the store on the default branch, and lets the job push there, says so
+with `init --store-on-default-branch`; a store kept on the default branch by an
+earlier version is still found there.
+
+**Moving a store to its own branch** takes one command:
+
+```text
+python3 <skill>/scripts/measures.py move-store
+```
+
+It copies `measures/` from the default branch to the `measures` branch (or
+`--to <name>`), sets `store.branch` there and pushes it. The default branch is
+left as it was: remove `measures/` from it through your usual review.
+
+**The store is never edited by hand.** Every change to it goes through a
+command, which validates what it writes. A wrong event is withdrawn, not
+deleted (below), and `validate` fails on a duplicate identifier or two runs
+that clash, so a hand edit that slipped through is found. A dashboard that
+shows several repositories reads each one's `measures/` from its own store and
+keeps no copy of its own.
 
 ## Recording the steps of a run
 
@@ -71,7 +87,42 @@ python3 <skill>/scripts/measures.py record-step --change 069 --step fix --link F
 ```
 
 Steps are `scope`, `scaffold`, `specify`, `build`, `review`, `fix`, `release`
-and `verdict`. `status` lists each run with its number of steps and fixes. `--local` works on the current checkout, for a repository with no
+and `verdict`. `status` lists each run with its number of steps and fixes.
+
+**Claim the identifiers at Scope.** Two runs opened at once will otherwise
+take the same next numbers. The `scope` step claims the change number and the
+numbers and version the change will use, before any other work:
+
+```text
+python3 <skill>/scripts/measures.py record-step --change 070 --step scope --claim REQ-045 --claim T-12 --claim v2.10.0
+```
+
+The step records the branch it was run from (`--from-branch` where git cannot
+tell, as in some CI jobs). A second run taking change 070 from another branch,
+or any claim held by a run with no verdict yet, is refused, and the refusal
+names the run that holds it. Take the next free number and record the scope
+again.
+
+**Record each step as it ends.** Every step keeps the time it was recorded as
+well as the time it ended. A step recorded more than five minutes after it
+ended is a backfill: give `--at` and say why with `--reason`, a short reference
+such as `missed-at-merge`, and the step is marked so that `status` and the
+dashboard show it apart from live ones. A `release` step is recorded once the
+release is real: for a change with its own version, at the published release;
+for a change with no version of its own, at its merge commit, linking the pull
+request.
+
+**Withdraw, never edit.** A step recorded against the wrong change, or at the
+wrong time, is withdrawn and recorded again:
+
+```text
+python3 <skill>/scripts/measures.py record-step --withdraw 'step:069:release:2026-12-08T16:00:00Z:v7' --reason wrong-time
+```
+
+The withdrawal is an event of its own; the withdrawn event stays in the
+record, and no reading, run or page counts it. Any recorded event can be
+withdrawn this way. One read from a source, such as a tag, is corrected at
+that source and collected again. `--local` works on the current checkout, for a repository with no
 remote or for working offline, and is never what the scheduled job uses.
 
 ## Initialising
@@ -325,12 +376,17 @@ reach.
 
 ## The dashboard
 
-`measures.py dashboard --out <file>` writes the dashboard specified in
-[dashboard.md](dashboard.md): one HTML page with every measure's trend, the
-stages, where a change waits, the S Loop runs and the data quality, drawn from
-the shared store. It needs no server or network, so the nightly job can keep
-it as an artefact or publish it as a static page. A team building its own
-dashboard follows the same specification.
+`measures.py dashboard --store` writes the dashboard specified in
+[dashboard.md](dashboard.md) into the store, as `measures/dashboard.html`
+beside `measures.json`, and pushes it: one HTML page with every measure's
+trend, the stages, where a change waits, the S Loop runs, the runs waiting for
+a verdict and the data quality. The nightly job does this after each
+collection, so the page is on the store branch the next morning with nothing
+else running; open it from there or publish that file as a static page.
+`--out <file>` writes it anywhere else. The page says when the store was last
+collected, and warns when that is more than two days before it was drawn; so
+does `status`. A team building its own dashboard follows the same
+specification.
 
 ## The measures as RDF
 

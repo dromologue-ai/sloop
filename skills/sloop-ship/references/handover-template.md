@@ -5,6 +5,22 @@ the plan. Identify the change, release or version, date and deployed artefact
 or deployment evidence. Record the agreed signal, its collection location and
 the evidence used to read the outcome.
 
+## The release, shown real
+
+Fill both before recording the `release` step, and link both in it. A pull
+request with auto-merge on is not merged, a closed one cancels its merge, and a
+release job still running has published nothing.
+
+| | Value | Seen on |
+|---|---|---|
+| Merge commit on the default branch | `<full sha>` | `<date, and the command or page that showed it>` |
+| Published release or deployment | `<version tag and release URL, or deployment id>` | `<date, and where it was seen>` |
+| Cut by | `<the pipeline job and its run>` | never by hand from a machine or an agent session |
+
+A change with no version of its own records the merge commit and the pull
+request here, writes "none; counts towards `<next version>`" in the second row,
+and records `release` at the merge commit, linking the pull request.
+
 Where the measures read deployments from the release handovers, put this line
 in the record, filled in, so the release is counted as a production deployment:
 

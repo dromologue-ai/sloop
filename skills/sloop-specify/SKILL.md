@@ -14,10 +14,10 @@ description: >
   criteria. The loop as a whole is in the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.3.2"
+  version: "2.4.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.3.0"
+  ontology-version: "1.4.0"
   skill-o: "1.2"
 ---
 
@@ -70,7 +70,7 @@ each with its check and its dependencies.
 **Kept in the repository, and recorded.** The step's artefact is committed in
 the repository the change is made in, never kept only in a chat or a document
 elsewhere. Once every criterion is bound to a check, record the step with
-`measures.py record-step --change <id> --step specify` (see
+`measures.py record-step --change <id> --step specify` as it ends, not afterwards from memory; a step recorded later gives `--at` and `--reason` and is marked as backfilled, and a wrong one is withdrawn with `--withdraw`, never edited (see
 [`../sloop-method/SKILL.md`](../sloop-method/SKILL.md)).
 
 ## Principles

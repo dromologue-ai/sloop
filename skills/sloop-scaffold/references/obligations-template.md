@@ -34,9 +34,16 @@ constitution's principle it comes from, the codified rule a policy engine
 evaluates, the inputs the rule reads, and the marker that binds the check
 back to this file.
 
-| ID | Obligation | Principle | Codified rule | Evidence it reads | Marker | Seeded violation goes red |
-|---|---|---|---|---|---|---|
-| | | | `<name>.rego` | | `// OBLIGATION: <ID>` | ☐ |
+| ID | Obligation | Principle | Codified rule | Evidence it reads | Threshold, and the run it was measured on | Marker | Seeded violation goes red |
+|---|---|---|---|---|---|---|---|
+| | | | `<name>.rego` | | `<value>, measured on <default branch / pull request / release>, <date>`, or none | `// OBLIGATION: <ID>` | ☐ |
+
+A check with a floor or a baseline, such as a scanner's minimum score, takes
+it from the kind of run that enforces it: a floor read from a pull request and
+enforced on the default branch can fail there on the same code, because a
+scanner may score some checks differently on each. Write the value, the kind
+of run it was measured on and the date, and raise it only from a measured
+result on that kind of run.
 
 An obligation whose seeded violation the harness does not notice has not been
 encoded, only listed. The Scaffold gate is not passed until every row is ticked:

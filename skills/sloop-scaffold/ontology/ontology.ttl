@@ -34,8 +34,8 @@
     rdfs:label "The S Loop" ;
     skos:definition "The records a run of the S Loop keeps, the loop's own steps, skills, moves and working practices, and the measures that read the loop across many changes. Measures describe a team's system and never its people." ;
     owl:imports <https://dromologue.ai/ns/archetypes> ;
-    owl:versionInfo "1.3.0" ;
-    owl:versionIRI <https://dromologue.ai/ns/sloop/1.3.0> ;
+    owl:versionInfo "1.4.0" ;
+    owl:versionIRI <https://dromologue.ai/ns/sloop/1.4.0> ;
     dcterms:license <https://creativecommons.org/licenses/by/4.0/> ;
     dcterms:creator "dromologue.ai" ;
     sh:entailment <http://www.w3.org/ns/entailment/RDFS> .
@@ -535,6 +535,10 @@ sloop:ObligationDischarged a sloop:EventType ; arc:typeName "event type" ; rdfs:
 sloop:ObligationOutstanding a sloop:EventType ; arc:typeName "event type" ; rdfs:label "Obligation outstanding at a release" ; sloop:eventName "obligation.outstanding" .
 sloop:VersionReleased a sloop:EventType ; arc:typeName "event type" ; rdfs:label "Version released" ; sloop:eventName "version.released" .
 sloop:CustomerReleased a sloop:EventType ; arc:typeName "event type" ; rdfs:label "Released to customers" ; sloop:eventName "customer.released" .
+sloop:LoopStepRecorded a sloop:EventType ; arc:typeName "event type" ; rdfs:label "S Loop step recorded" ; sloop:eventName "loop.step" ;
+    skos:definition "One step of an S Loop run, recorded as it ends against its change, with the branch it was recorded from, the identifiers a scope step claims, and a mark where it was recorded after the event." .
+sloop:EventWithdrawn a sloop:EventType ; arc:typeName "event type" ; rdfs:label "Recorded event withdrawn" ; sloop:eventName "event.withdrawn" ;
+    skos:definition "A recorded event withdrawn with a short reason. The withdrawn event stays in the record, and no reading counts it." .
 
 # ===========================================================================
 # The measures. Each matches its definition in the measures skill's

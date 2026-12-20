@@ -11,10 +11,10 @@ description: >
   this one governs all four, and the course for all seven is in PLAN.md here.
 license: CC-BY-4.0
 metadata:
-  version: "2.4.2"
+  version: "2.5.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.3.0"
+  ontology-version: "1.4.0"
   skill-o: "1.2"
 ---
 
@@ -80,8 +80,16 @@ python3 <skills>/sloop-measures/scripts/measures.py record-step --change <id> --
 The steps are `scope`, `scaffold`, `specify`, `build`, `review`, `fix`,
 `release` and `verdict`. Each fix is a step of its own, linked to the review
 finding or failed check it answers, so a run's fixes can be counted and read in
-order. A repository whose default branch takes no outside files keeps the
-store on a branch of its own (`store.branch`), in the same repository.
+order. The store is kept on a branch of its own, `measures`, in the same
+repository, so a protected default branch never refuses it.
+
+The record is kept honest in three ways. The `scope` step claims the
+identifiers the run will use (`--claim`, below), so two runs in flight at once
+cannot take the same ones. A step is recorded as it ends: one recorded later
+gives `--at` and `--reason` and is marked as backfilled, so nobody reads a
+remembered time as a live one. And a step recorded wrongly is withdrawn with
+`record-step --withdraw <event id> --reason <reason>` and recorded again;
+nobody edits the store by hand.
 
 ## The loop
 
@@ -149,12 +157,17 @@ around them is chosen.
 **3. A stable identifier outlives a tidy one.** Renumbering to close a gap
 silently breaks every marker pointing at the old number, and the break is found
 by a coverage check rather than by a reader. Bands locate, gaps stay, and a
-retired requirement is superseded with a dated note rather than deleted.
+retired requirement is superseded with a dated note rather than deleted. An
+identifier is claimed before it is used: two runs that both take "the next
+number" before either merges have made a renumbering certain.
 
 **4. One change at a time, and it starts in the specification.** A change that
 starts in code has no hypothesis for the release to settle, so nothing it
 produces can be read as a result. The rule holds for a one-line delta, because
-the exception is where the habit goes.
+the exception is where the habit goes. One change at a time is per run: where a
+team runs two changes in parallel, each is its own run with its own claimed
+identifiers, and they leave in order: the second merges only once the first's
+release has published.
 
 **5. A loop that does not close is a line with ceremony.** A release with no
 readable verdict settles nothing, and an iteration whose verdict nobody writes
@@ -209,8 +222,10 @@ and the style holds from end to end.**
 **S-method-03. Identifiers are banded by concern, decomposed with letters, and
 never renumbered.**
 - *Gate:* no identifier in the change's specification has moved from the number
-  it carried before the change, and every retired requirement carries a dated
-  supersession note and leaves its gap.
+  it carried before the change, every retired requirement carries a dated
+  supersession note and leaves its gap, and the change number and every new
+  requirement and task number and planned version were claimed at Scope before
+  any of them was used.
 - *Read off:* the specification and its history.
 - *Rests on:* principle 3.
 - Which band does this requirement belong in, and what gap was left for it?
@@ -331,7 +346,11 @@ Both styles may run in one project. Neither may skip enforcement.
 Band by concern so the identifier locates the area (`001` to `019` tools, `020`
 to `039` transport, `070` to `089` security) and leave gaps. Decompose with
 letters (`REQ-001a`) rather than by renumbering. Never renumber to close a gap.
-Supersede with a dated note and leave the identifier standing. Past about thirty
+Supersede with a dated note and leave the identifier standing. Claim every new
+number at Scope, before it is written anywhere: the change number, the new
+requirement and task numbers and the planned version, with
+`record-step --step scope --claim <id>`. A claim held by another open run is
+refused with that run named; take the next free number instead. Past about thirty
 requirements, split `SPEC.md` into `specs/<area>.md` with an index.
 
 ## The change model
