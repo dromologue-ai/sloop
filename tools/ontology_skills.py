@@ -25,6 +25,7 @@ import io
 import json
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -38,10 +39,21 @@ MANIFEST = f"{SITE}/downloads/skills.json"
 KEEP = {"README.md", "skills.lock.json"}  # this repository's own files in TARGET
 
 
-def fetch(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "sloop-ontology-skills"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return response.read()
+def fetch(url: str, attempts: int = 4) -> bytes:
+    """Read a URL, trying again after a server error or a dropped connection."""
+    request = urllib.request.Request(url, headers={"User-Agent": "sloop-ontology-skills", "Accept": "*/*"})
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or attempt == attempts:
+                raise
+        except (urllib.error.URLError, OSError):
+            if attempt == attempts:
+                raise
+        time.sleep(2 ** attempt)
+    raise AssertionError("unreachable")
 
 
 def published() -> dict:
