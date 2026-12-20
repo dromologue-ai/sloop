@@ -202,7 +202,7 @@ pass `--skills-dir` to choose another.
 Every skill is compatible with [Skill-O](https://skill-ontology.ai/) 1.2, the
 open standard for declaring what a skill is about in a formal ontology. All
 eight carry the same ontology, the S Loop ontology
-(`https://dromologue.ai/ns/sloop#`, version 1.5.0), and because they share its
+(`https://dromologue.ai/ns/sloop#`, version 1.6.0), and because they share its
 IRI and major version, Skill-O treats them as one practice: a set of skills
 that agree on what the things they talk about are.
 
@@ -235,7 +235,7 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 2.15.0. Each release is tagged here, and each skill's version is
+This is S Loop 2.16.0. Each release is tagged here, and each skill's version is
 in its front matter. A merge to main that raises the version on this line is
 published as a release by the `release` workflow, with the merge's message as
 its notes.

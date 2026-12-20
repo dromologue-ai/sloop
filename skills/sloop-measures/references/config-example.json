@@ -42,6 +42,9 @@
     "attribution_window_days": 7,
     "incident_jql": "project = OPS AND issuetype = Incident"
   },
+  "rework": {
+    "fix_pattern": "(?i)^(hot|bug)?fix(es|ed)?\\b"
+  },
   "obligations": {
     "source": "checks",
     "names": [

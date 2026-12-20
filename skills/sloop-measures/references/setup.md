@@ -295,7 +295,11 @@ adapter needs `pull-requests: read`, as in
 
 ## Failures
 
-Reverts and hotfixes are read from git with no configuration. So is a release
+Reverts and hotfixes are read from git with no configuration. A commit whose
+subject matches `rework.fix_pattern` (by default "Fix ...", "Fixes ...",
+"fix(scope): ...", "Bugfix ..." or "hotfix ...") makes its own deployment
+rework, and does not mark the deployment before it as failed; narrow the
+pattern where a team names other work that way. So is a release
 shipped with a failed check, once check results are read (below): it is a
 failure attributed to itself, recovered by the next release whose checks
 passed. `failures.sources` lists which of `reverts`, `hotfixes`,

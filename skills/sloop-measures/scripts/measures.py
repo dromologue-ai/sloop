@@ -49,7 +49,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.11.0"
+GENERATOR_VERSION = "0.12.0"
 SCHEMA_VERSION = "1.8.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
@@ -163,13 +163,13 @@ DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "id": "deployment-frequency",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "label": "Deployment frequency",
         "description": (
             "Production deployments per sprint (fourteen days unless the "
             "sprints are set otherwise) over the part of the period the "
-            "deployment record covers, read once it covers the whole period or "
-            "at least seven days of it."
+            "deployment record covers, read from its first day and marked to "
+            "date until the record covers the whole period."
         ),
         "measure_kind": "count",
         "unit": "deployments per sprint",
@@ -181,11 +181,12 @@ DEFINITIONS: list[dict[str, Any]] = [
     },
     {
         "id": "rework-rate",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "label": "Rework rate",
         "description": (
             "The percentage of production deployments in the period that were "
-            "unplanned: made to fix or undo something already in production."
+            "unplanned: made to fix or undo something already in production, "
+            "such as a revert, a fix, or the deployment that recovered a failure."
         ),
         "measure_kind": "rate",
         "unit": "percent",
@@ -286,6 +287,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "incident_jql": "",
         "incident_label": "incident",
     },
+    # Rework: a deployment is unplanned when a commit it shipped has a subject
+    # matching fix_pattern (a fix, a bug fix or a hotfix, conventional "fix:"
+    # included). Narrower than this, failures.hotfix_pattern decides which
+    # commits mark the deployment before them as failed.
+    "rework": {"fix_pattern": r"(?i)^(hot|bug)?fix(es|ed)?\b"},
     # Where obligations are read: the release handovers' obligations lines,
     # or "checks", where each selected obligation is a named check in CI and
     # is discharged at a release when that check passed on its commit.
@@ -749,11 +755,12 @@ def unplanned_events(deployments: list[dict[str, Any]], config: dict[str, Any]) 
     """A deployment is unplanned when it ships a revert or a hotfix, or when
     its handover or its recording says so."""
     hotfix = re.compile(config["failures"]["hotfix_pattern"])
+    fix = re.compile(config.get("rework", DEFAULT_CONFIG["rework"])["fix_pattern"])
     events = []
     for deployment in deployments:
         why = deployment.get("unplanned") and "handovers"
         if not why and any(
-            REVERT_PATTERN.search(c["body"]) or hotfix.search(c["subject"])
+            REVERT_PATTERN.search(c["body"]) or hotfix.search(c["subject"]) or fix.search(c["subject"])
             for c in deployment.get("commits", [])
         ):
             why = "derived"
@@ -1200,6 +1207,12 @@ def config_errors(config: dict[str, Any]) -> list[str]:
     problem = browse_url_problem(config.get("work_items", {}).get("browse_url", ""))
     if problem:
         errors.append(problem)
+    for setting, value in (("rework.fix_pattern", config.get("rework", {}).get("fix_pattern", "")),
+                           ("failures.hotfix_pattern", config.get("failures", {}).get("hotfix_pattern", ""))):
+        try:
+            re.compile(value)
+        except (re.error, TypeError):
+            errors.append(f"{setting} {value!r} is not a regular expression")
     try:
         measured_from(config)
     except ValueError:
@@ -1625,6 +1638,14 @@ def compute(
             if ref in failed_refs and ref in deployed_at and at >= deployed_at[ref]:
                 recovered[ref] = min(at, recovered.get(ref, at))
     recoveries = [(at, (at - deployed_at[ref]).total_seconds() / 3600) for ref, at in recovered.items()]
+    # The deployment that recovered a failure was made to put it right, so it
+    # is rework: the last deployment at or before the recovery and after the
+    # failed one (for a revert, a fix or a passing check, the deployment that
+    # shipped it; for a resolved incident, the last one before it was resolved).
+    for ref, at in recovered.items():
+        carrying = [d["ref"] for when, d in times if deployed_at[ref] < when <= at]
+        if carrying:
+            unplanned_refs.add(carrying[-1])
     attributed_at: dict[str, datetime] = {}
     for event in of_type.get("failure.attributed", []):
         for ref in event.get("links", []):
@@ -1695,7 +1716,9 @@ def compute(
                 covered_from = max(start, first) if first is not None else end
                 # Whole days, so a reading does not move with the hour it is taken.
                 covered = math.ceil((end - covered_from).total_seconds() / 86400 - 1e-9)
-                enough = first is not None and covered > 0 and (first <= start or covered >= 7)
+                # Read from the first day the record covers; a period the record
+                # does not cover in full is marked as to date (complete false).
+                enough = first is not None and covered > 0
                 if enough:
                     reading["value"] = round(len(in_window) / (covered / sprint_days), 2)
             else:
@@ -1783,10 +1806,7 @@ def to_date_value(definition: dict[str, Any], reading: dict[str, Any], values: l
         return {"value": round(percentile(ages, 0.5), 2), "n": len(ages), "open": len(ages),
                 "basis": f"median age of {len(ages)} still open"}
     if kind == "count":
-        if not covered_days:
-            return None  # a count over days measured is known even when it is nought
-        return {"value": reading["n"], "n": reading["n"], "covered_days": covered_days,
-                "basis": f"{plural(reading['n'], 'deployment')} in the {plural(covered_days, 'day')} measured"}
+        return None  # deployment frequency is read from the first day the record covers
     if not reading.get("denominator"):
         return None
     return {"value": round(100 * reading["numerator"] / reading["denominator"], 1), "n": reading["n"],
@@ -2440,7 +2460,7 @@ def record(root: Path, *recorded: dict[str, Any]) -> None:
 # The measures as RDF, in the terms of the ontology in ../ontology/
 
 ONTOLOGY_IRI = "https://dromologue.ai/ns/sloop#"
-ONTOLOGY_VERSION = "1.5.0"
+ONTOLOGY_VERSION = "1.6.0"
 MEASURE_TERMS = {
     "cycle-time": "CycleTime",
     "change-failure-rate": "ChangeFailureRate",

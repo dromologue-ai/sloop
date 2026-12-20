@@ -17,7 +17,7 @@ in [setup.md](setup.md).
 | `work_item.done` | The last time a work item entered a done state, where it is still done | The same; for a pull request, its merge |
 | `change.committed` | A commit, timed when it was written, linked to the first deployment that shipped it | Git, between one deployment and the one before it |
 | `deployment.succeeded` | A production deployment, with the work item keys in the commits it shipped | Release tags, a recorded deployment step, or Ship's release handover |
-| `deployment.unplanned` | A deployment made to fix or undo something already in production | A revert or hotfix among the commits it shipped, its handover, or its recording |
+| `deployment.unplanned` | A deployment made to fix or undo something already in production | A revert, fix or hotfix among the commits it shipped, its handover, or its recording; and the deployment that recovered a failure, counted by the rework rate |
 | `deployment.checked` | Whether the commit a deployment shipped had a failed check, as `kind` passed or failed | The CI platform's check results, the handover, or the recording |
 | `failure.attributed` | A failure needing remediation, linked to the deployment it is attributed to | Reverts, hotfixes, releases shipped with a failed check, recorded rollbacks, incidents |
 | `failure.recovered` | The failure of a deployment recovered, linked to that deployment | The deployment that shipped the revert or hotfix, the next deployment whose checks passed, a resolved incident, or a recording |
@@ -321,7 +321,7 @@ to the first release to customers that contains it.
 
 ## Deployment frequency
 
-**Version 2.0.0, 2026-12-20.** The number of production deployments in the
+**Version 3.0.0, 2026-12-20.** The number of production deployments in the
 period, per sprint.
 
 - **Count:** `deployment.succeeded` events in the period, divided by the
@@ -330,10 +330,11 @@ period, per sprint.
   sprint are measured to the as-of date.
 - **Coverage:** the record covers a period from the first deployment it holds,
   or from the period's start if that is later, counted in whole days. The
-  reading is made once the record covers the whole period or at least seven
-  days of it. A covered period with no deployments reads 0.0, which is a
-  finding; a period the record covers less of cannot be read, because a
-  missing record is not a quiet sprint.
+  reading is made from the first day the record covers, and is marked as to
+  date (`complete` false, with the days covered) until the record covers the
+  whole period. A covered period with no deployments reads 0.0, which is a
+  finding; a period before the first deployment in the record is not read,
+  because a missing record is not a quiet sprint.
 - **Periods:** as cycle time. **Minimum evidence:** the coverage above.
   **Maximum age:** 7 days.
 - **Evidence for:** S-method-05, one change in flight; S-method-06, the verdict
@@ -342,9 +343,8 @@ period, per sprint.
   if more of what is deployed fails.
 
 **By hand.** Count the production deployments in the period and divide by the
-number of days in it you have a record for, times the days in a sprint. Do not read a period
-you have a record for less than seven days of, unless the record covers all of
-it.
+number of days in it you have a record for, times the days in a sprint. Say how
+many days that was when the record does not cover the whole period.
 
 **Acceptance criteria.**
 
@@ -354,26 +354,33 @@ it.
 - **AC-DF-02.** Given a month inside the record with no deployments, the
   reading is 0.0 and readable; given a month the record covers seventeen days
   of, it is read over those seventeen days; given a month or window the record
-  covers four days of, the status is `insufficient_evidence` with no value,
-  while a sprint it covers in full is read.
+  covers four days of, it is read over those four days and is not complete.
 
-**History.** 2.0.0, 2026-12-20: per sprint rather than per week. 1.1.0,
+**History.** 3.0.0, 2026-12-20: read from the first day the record covers,
+marked as to date, rather than waiting for seven days. 2.0.0, 2026-12-20: per sprint rather than per week. 1.1.0,
 2026-12-20: a period is read over the days the record
 covers once it covers seven, so a young repository has a reading. 1.0.0,
 2026-12-19: first definition.
 
 ## Rework rate
 
-**Version 1.0.0, 2026-12-19.** The percentage of production deployments in the
+**Version 2.0.0, 2026-12-20.** The percentage of production deployments in the
 period that were unplanned: made to fix or undo something already in
 production.
 
 - **Denominator:** `deployment.succeeded` events in the period.
-- **Numerator:** those with a `deployment.unplanned`. A deployment is unplanned
-  when it ships a revert, or a commit whose subject matches
-  `failures.hotfix_pattern`, or when its handover line carries
-  `"unplanned": true`, or when it was recorded with
-  `record-deployment --unplanned`.
+- **Numerator:** those that were unplanned. A deployment is unplanned when it
+  ships a revert, or a commit whose subject matches `rework.fix_pattern` (by
+  default a fix, a bug fix or a hotfix: "Fix ...", "Fixes ...", "fix(api):
+  ...", "hotfix: ..."), or when its handover line carries `"unplanned": true`,
+  or when it was recorded with `record-deployment --unplanned`. The deployment
+  that recovered a failure is unplanned too: the last deployment after the
+  failed one and at or before its `failure.recovered`, which for a revert, a
+  fix or a passing check is the deployment that shipped it, and for a resolved
+  incident the last one before it was resolved. A fix commit marks its own
+  deployment as rework; only the narrower `failures.hotfix_pattern` marks the
+  deployment before it as failed, so ordinary fixes do not raise the change
+  failure rate.
 - **Periods, minimum evidence and maximum age:** as change failure rate.
 - **Evidence for:** S-ship-08, root cause before any fix; S-specify-06, the
   failure modes given tests; S-ship-02, the enforced layer.
@@ -393,6 +400,18 @@ Divide the second count by the first and multiply by 100.
   a hotfix, those two are unplanned and the reading is 2 of 8, 25.0 per cent.
 - **AC-RW-02.** Given a handover line with `"unplanned": true`, or a deployment
   recorded with `--unplanned`, that deployment is unplanned.
+- **AC-RW-03.** Given nine deployments whose commits are named "Fix ...",
+  "fix(api): ...", "Fixes ...", "Bugfix: ..." and "Fixed ..." on five of them,
+  and "Prefix ..." on another, the five are unplanned, the reading is 5 of 9,
+  and the change failure rate counts none of them; a `rework.fix_pattern` that
+  is not a regular expression is named by `validate`.
+- **AC-RW-04.** Given incidents recovered on later days, the last deployment
+  at or before each recovery and after the failed one is unplanned, and an
+  incident resolved with no such deployment adds none.
+
+**History.** 2.0.0, 2026-12-20: a deployment shipping a fix of any name, and
+the deployment that recovered a failure, are unplanned, so a young product's
+fixes are counted. 1.0.0, 2026-12-19: first definition.
 
 ## Failed deployment recovery time
 
@@ -556,11 +575,10 @@ little evidence carries what is known so far, marked as to date.
   `to_date` block when there is anything to report: the median of the times
   so far ("median of N so far"); for a time measure with none finished, the
   median age, at the start of the as-of day, of the clocks started and not yet
-  stopped, with `open` ("median age of N still open"); for deployment
-  frequency, the count of deployments in the days measured, not scaled to a
-  sprint, with `covered_days` ("N deployments in the D days measured"), which
-  is known even when it is nought; and for a rate, the percentage so far with
-  its `numerator` and `denominator` ("X of Y so far"). A blocked reading never
+  stopped, with `open` ("median age of N still open"); and for a rate, the
+  percentage so far with its `numerator` and `denominator` ("X of Y so far").
+  Deployment frequency needs none: it is read from the first day the record
+  covers and marked as not complete until it covers the whole period. A blocked reading never
   carries one, and the reading's own value stays empty.
 - **Never compared:** no trend, comparison of the 30 and 90 days, gate or
   status reads a to-date value as a reading. Readers show it marked as to date
@@ -576,8 +594,8 @@ little evidence carries what is known so far, marked as to date.
   the record covers from its first day, `complete` is true and it covers every
   day of the month.
 - **AC-TODATE-03.** Given 22 deployments over four days measured, deployment
-  frequency has no value, status `insufficient_evidence` and a to-date value of
-  22 over four covered days.
+  frequency is read as 77.0 a sprint over those four days, with `complete`
+  false and no to-date block.
 - **AC-TODATE-04.** Given two failed deployments not recovered, 30 and 10
   hours before the start of the as-of day, failed deployment recovery time
   carries a to-date value of 20 hours with two open; given one recovery of six
