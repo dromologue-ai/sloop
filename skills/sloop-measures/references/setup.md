@@ -452,12 +452,23 @@ whose message holds `[skip ci]` starts no workflow, the measures job included,
 and a squash merge keeps that text when the pull request has one commit. A
 release published by a workflow with its own `GITHUB_TOKEN` starts no further
 workflow, so the job's `release` trigger fires only for a release a person or
-an app token publishes: add `measures.py collect` as the last step of such a
-release pipeline, or leave it to the next push or the night's run. And every
+an app token publishes: name that workflow with the installer's
+`--release-workflow`, and the job runs when it finishes (a `workflow_run`
+trigger, which a job's own token does set off), or leave it to the next push
+or the night's run. And every
 check on the released commit counts unless `checks.names` says which must
 pass, so an advisory scan that always fails holds every release back: name the
 required checks with `--check-name`, by the name the commit shows, which on
-GitHub is the job's name and not the workflow's.
+GitHub is the job's name and not the workflow's. When the named checks change,
+the results already read are read again.
+
+The job is written hardened, so a repository that tests its own workflows
+passes it unchanged: it starts read-only and gives the one job its write,
+pins both actions to a commit, writes no value into a shell script, and its
+checkout leaves no token on disk. The script hands the job's token to git for
+each fetch and push instead, and stores it nowhere. A step added elsewhere
+that writes to the store, such as `record-deployment` in a deployment job,
+needs `GITHUB_TOKEN` in its `env` for the same reason.
 
 The job's own `GITHUB_TOKEN` reads the pull requests with the `pull-requests:
 read` permission the example job already asks for. Nothing is recorded by a

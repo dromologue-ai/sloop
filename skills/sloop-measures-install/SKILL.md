@@ -11,7 +11,7 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.8.0"
+  version: "1.9.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"
@@ -220,6 +220,16 @@ unless the required ones are named; given `--check-name`, repeated, the
 configuration holds them as `checks.names`, and the job it writes is named
 `sloop-measures`, which the measures leave out of the checks a release must
 pass.
+
+**AC-INST-17.** The job it writes is hardened, so a repository's own rules
+for workflows pass it unchanged: the workflow starts with read access to the
+contents and nothing else, and the one job is given the write it needs; each
+action is pinned to a commit; the checkout leaves no token on disk; and no
+value is written into a shell script.
+
+**AC-INST-18.** Given `--release-workflow`, repeated, the job it writes also
+runs when each named workflow finishes, because a release that a workflow
+publishes with its own token starts no run; without it the plan says so.
 
 ## References
 

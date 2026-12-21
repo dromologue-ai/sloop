@@ -197,9 +197,23 @@ def copy_skill(source: Path, target: Path) -> None:
 # Installing
 
 
-def workflow_text(skill: Path, script: str) -> str:
+FOLLOWS = (
+    "  # workflow_run:\n"
+    '  #   workflows: ["release"]\n'
+    "  #   types: [completed]\n"
+)
+
+
+def workflow_text(skill: Path, script: str, release_workflows: list[str] | None = None) -> str:
     text = (skill / "references" / "workflow-example.yml").read_text(encoding="utf-8")
     text = re.sub(r"MEASURES_SCRIPT: \S+", f"MEASURES_SCRIPT: {script}", text, count=1)
+    if release_workflows:
+        # A release published by a workflow with its own token starts no run of the
+        # measures job, so the job is told to follow the workflows that publish.
+        if FOLLOWS not in text:
+            raise SystemExit("The job's example no longer holds the lines --release-workflow fills in.")
+        names = ", ".join(json.dumps(name) for name in release_workflows)
+        text = text.replace(FOLLOWS, f"  workflow_run:\n    workflows: [{names}]\n    types: [completed]\n")
     return text
 
 
@@ -369,7 +383,10 @@ def install(args: argparse.Namespace) -> list[str]:
         + ("; authors kept, for a page of one's own" if args.ledger_authors else "")
         if ledger else "Pull requests: not recorded by team, story and feature (no ledger on this host)")
     plan += [
-        f"Measures job (every push and nightly): {WORKFLOW}" if ci == "github" else
+        f"Measures job (every push and nightly): {WORKFLOW}" + (
+            ", and after each run of " + ", ".join(args.release_workflow) if args.release_workflow else
+            "; where a workflow publishes releases with its own token, name it with --release-workflow, "
+            "since such a release starts no run") if ci == "github" else
         "Measures job: none written; run `measures.py collect` on every push and nightly from your CI",
     ]
     if not found["remote"]:
@@ -436,7 +453,7 @@ def install(args: argparse.Namespace) -> list[str]:
             done.append(f"  {WORKFLOW} already exists and was left as it is (use --force to replace it).")
         else:
             workflow.parent.mkdir(parents=True, exist_ok=True)
-            workflow.write_text(workflow_text(target, script_rel), encoding="utf-8")
+            workflow.write_text(workflow_text(target, script_rel, args.release_workflow), encoding="utf-8")
             done.append(f"  Wrote {WORKFLOW}.")
 
     first = measures(root, script, "--local", "collect", "--dry-run")
@@ -480,6 +497,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="a check that must pass before a release counts, by the name the code host shows on "
                              "the commit (on GitHub the job's name, not the workflow's); repeat for more "
                              "(default: every check on the commit)")
+    parser.add_argument("--release-workflow", action="append", default=[], metavar="NAME",
+                        help="a workflow that publishes releases with its own GITHUB_TOKEN, by its name; the "
+                             "measures job then runs when it finishes, since such a release starts no run "
+                             "(repeat for more)")
     for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
         parser.add_argument(f"--{stage}-source", choices=["none", "tags", "releases", "recorded", "handovers"], default="",
                             help=f"how the record shows that {meaning} (default: not set up)")

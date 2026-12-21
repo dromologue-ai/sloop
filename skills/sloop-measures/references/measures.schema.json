@@ -77,6 +77,7 @@
         "status": { "type": "string", "enum": ["ok", "failed", "auth_failed", "not_configured"] },
         "last_sync": { "$ref": "#/$defs/time" },
         "cursor": { "$ref": "#/$defs/time" },
+        "counting": { "type": "array", "items": { "type": "string" }, "description": "Since 1.11.0. On the checks source, the checks that counted when the results were read; empty for every check. When it changes, the results are read again." },
         "detail": { "type": "string" }
       }
     },
