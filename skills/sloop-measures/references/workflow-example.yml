@@ -79,6 +79,13 @@ jobs:
       - name: Write the dashboard into the store
         run: python3 "$MEASURES_SCRIPT" dashboard --store
 
+      # Last, so the readings and the page are saved first: the job fails
+      # while any released run has an overdue verdict, which a passing job
+      # would otherwise hide.
+      - name: Every released run reaches its verdict
+        shell: bash  # with pipefail, so tee does not hide the exit code
+        run: python3 "$MEASURES_SCRIPT" verdicts | tee -a "$GITHUB_STEP_SUMMARY"
+
       # Uncomment to publish the generated Confluence page after each collection.
       # - name: Publish to Confluence
       #   env:

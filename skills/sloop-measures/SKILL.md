@@ -18,7 +18,7 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.14.0"
+  version: "2.15.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.6.0"
@@ -137,6 +137,12 @@ recorded more than five minutes after it ended is marked as backfilled, with
 its reason. A wrong event is withdrawn with `record-step --withdraw`, never
 edited or deleted, and `validate` fails on a duplicate identifier or two runs
 that clash. Nobody edits the store by hand.
+
+**A run does not end at its release.** Its verdict is due a day after the
+`release` step, or by the day the release names with `--verdict-due` when its
+signal can only be read later. `verdicts` lists every run still waiting and
+exits 1 once one is overdue; the scheduled job runs it after collecting, so a
+run left open stops the job instead of passing in silence.
 
 **One shared file, in the repository it measures.** A repository has one set
 of measures, kept in that repository on its remote, on a branch of its own,
