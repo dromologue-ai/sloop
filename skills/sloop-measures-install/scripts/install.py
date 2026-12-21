@@ -65,6 +65,11 @@ def quiet(root: Path, *args: str) -> str:
 # Reading the repository before asking anything
 
 
+# Folders never read for the team's own handovers: the agents' skill folders hold
+# the S Loop's worked examples, which are not this repository's releases.
+SKIPPED_DIRS = {".git", "node_modules", ".claude", ".agents", ".codex", ".cursor", ".gemini", ".github", "vendor"}
+
+
 def tag_pattern(tags: list[str]) -> str:
     """The narrowest of a few common patterns that covers most release tags."""
     if not tags:
@@ -103,7 +108,7 @@ def detect(root: Path) -> dict[str, Any]:
     handovers = sorted(
         str(p.parent.relative_to(root))
         for p in root.glob("**/*.md")
-        if ".git" not in p.parts and "node_modules" not in p.parts
+        if not any(part in SKIPPED_DIRS or part.startswith("sloop-") for part in p.relative_to(root).parts[:-1])
         and "sloop-release:" in p.read_text(encoding="utf-8", errors="ignore")
         and "<version>" not in p.read_text(encoding="utf-8", errors="ignore")
     )
@@ -179,6 +184,10 @@ def fetch(ref: str, into: Path) -> Path:
 
 
 def copy_skill(source: Path, target: Path) -> None:
+    # The installer is often run from the copy the setup skill has just made, so the
+    # skill beside it is already the one in place: removing it first would delete it.
+    if source.resolve() == target.resolve():
+        return
     if target.exists():
         shutil.rmtree(target)
     shutil.copytree(source, target, ignore=lambda _, names: [n for n in names if n in LEFT_OUT])
@@ -314,7 +323,10 @@ def install(args: argparse.Namespace) -> list[str]:
                "numbers: pass --work-items github to read GitHub Issues)"
                if found["github_issue_references"] >= 3 else "")),
         ticket_line(root, tracker, args),
-        f"Check results: {checks}",
+        f"Check results: {checks}" + (
+            f", counting {', '.join(args.check_name)}" if args.check_name and checks != "none" else
+            ", counting every check on the released commit: a check that always fails, such as an advisory scan, "
+            "holds every release back, so name the ones that must pass with --check-name" if checks != "none" else ""),
         "Obligations: " + (f"the CI checks {', '.join(args.obligation_check)}, one obligation each"
                            if args.obligation_check else
                            "read from the release handovers; name the CI check that encodes each obligation "
@@ -382,6 +394,8 @@ def install(args: argparse.Namespace) -> list[str]:
     # The configuration is written to the checkout, for the team's review; the store itself is started on
     # the branch it names by the first nightly collection.
     init = ["--local", "init", "--deployments", deployments, "--tag-pattern", pattern, "--checks", checks]
+    for name in args.check_name:
+        init += ["--check-name", name]
     if args.handover_glob or found["handover_glob"]:
         init += ["--handover-glob", args.handover_glob or found["handover_glob"]]
     init += ["--work-items", tracker]
@@ -462,6 +476,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="where a person opens a ticket, with {key} or {number} where the key goes"
                              " (default: derived for GitHub sources, plain keys otherwise)")
     parser.add_argument("--checks", choices=["none", "github"], default="")
+    parser.add_argument("--check-name", action="append", default=[],
+                        help="a check that must pass before a release counts, by the name the code host shows on "
+                             "the commit (on GitHub the job's name, not the workflow's); repeat for more "
+                             "(default: every check on the commit)")
     for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
         parser.add_argument(f"--{stage}-source", choices=["none", "tags", "releases", "recorded", "handovers"], default="",
                             help=f"how the record shows that {meaning} (default: not set up)")

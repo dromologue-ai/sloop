@@ -228,6 +228,8 @@ def ontology_skills(source: Path) -> list[Path]:
 
 
 def copy_skill(source: Path, target: Path) -> None:
+    if source.resolve() == target.resolve():
+        return
     if target.exists():
         shutil.rmtree(target)
     shutil.copytree(source, target, ignore=lambda _, names: [n for n in names if n in LEFT_OUT])
@@ -293,11 +295,27 @@ def repo_root(target: str) -> Path:
     return Path(top)
 
 
+def skills_dirs(args: argparse.Namespace, found: dict[str, Any]) -> list[str]:
+    """Every folder the team's agents read skills from. Claude Code reads
+    `.claude/skills`; the others read `.agents/skills`. A team that builds
+    with both needs the skills in both, or one agent finds none."""
+    if args.skills_dir:
+        return [args.skills_dir]
+    runtimes = args.runtime or found["runtimes"]
+    dirs = []
+    if "claude-code" in runtimes or not runtimes:
+        dirs.append(".claude/skills")
+    if any(name != "claude-code" for name in runtimes):
+        dirs.append(".agents/skills")
+    return dirs if runtimes else [found["skills_dir"]]
+
+
 def answers(args: argparse.Namespace, found: dict[str, Any], superpowers: dict[str, Any]) -> dict[str, Any]:
     return {
-        "schema": "1.1.0",
+        "schema": "1.2.0",
         "runtimes": args.runtime or found["runtimes"] or ["other"],
-        "skills_dir": args.skills_dir or found["skills_dir"],
+        "skills_dir": skills_dirs(args, found)[0],
+        "skills_dirs": skills_dirs(args, found),
         "host": {"kind": args.host or found["host"], "default_branch": args.default_branch or found["default_branch"]},
         "merge": {"who": args.merger, "required_checks": args.required_check},
         "ci": {"kind": args.ci or (found["ci"][0] if found["ci"] else "none"), "obligation_checks": args.obligation_check},
@@ -328,8 +346,24 @@ def validate(args: argparse.Namespace) -> None:
                       "(S Loop never lets the builder confirm their own)")
 
 
-def measures_command(skills_dir: str, args: argparse.Namespace) -> str:
-    parts = ["python3", f"{skills_dir}/sloop-measures-install/scripts/install.py", "--plan"]
+TRACKERS = {"github": "github", "github-issues": "github", "jira": "jira", "pull-requests": "pull_requests",
+            "pull_requests": "pull_requests", "none": "none"}
+
+
+def measures_command(skills_dir: str, args: argparse.Namespace, host: str = "", ci: str = "") -> str:
+    """The installer's command with every answer already given, so nobody
+    types an answer twice or loses one between the two skills."""
+    parts = ["python3", f"{skills_dir}/sloop-measures-install/scripts/install.py", "--plan",
+             "--skills-dir", skills_dir]
+    tracker = TRACKERS.get(str(args.tracker).strip().lower().replace(" ", "-"))
+    if tracker and tracker != "none":
+        parts += ["--work-items", tracker]
+    for check in args.required_check:
+        parts += ["--check-name", f"'{check}'"]
+    if ci:
+        parts += ["--ci", "github" if ci == "github-actions" else "none"]
+    if host and host != "github":
+        parts += ["--ledger", "none"]
     if args.store_on_default_branch:
         parts.append("--store-on-default-branch")
     if args.browse_url:
@@ -338,7 +372,7 @@ def measures_command(skills_dir: str, args: argparse.Namespace) -> str:
         parts += ["--obligation-check", check]
     for team in args.team:
         parts += ["--team", team]
-    if args.team_marker != "label":
+    if args.team or args.team_marker != "label":
         parts += ["--team-marker", args.team_marker]
     if args.personal_page:
         parts.append("--ledger-authors")
@@ -369,7 +403,8 @@ def install(args: argparse.Namespace) -> list[str]:
         lines.append("Nothing was changed.")
         return lines
     validate(args)
-    skills_dir = root / (args.skills_dir or found["skills_dir"])
+    every_dir = [root / d for d in skills_dirs(args, found)]
+    skills_dir = every_dir[0]
     report = []
 
     with tempfile.TemporaryDirectory() as work:
@@ -378,13 +413,15 @@ def install(args: argparse.Namespace) -> list[str]:
         if not installed:
             raise Refusal(f"{source} holds no S Loop skills under skills/")
         for skill in installed:
-            copy_skill(skill, skills_dir / skill.name)
-        report.append(f"Installed {len(installed)} S Loop skills in {skills_dir}: "
+            for folder in every_dir:
+                copy_skill(skill, folder / skill.name)
+        report.append(f"Installed {len(installed)} S Loop skills in {', '.join(str(d) for d in every_dir)}: "
                       + ", ".join(s.name for s in installed))
         if args.ontology_skills:
             extra = ontology_skills(source)
             for skill in extra:
-                copy_skill(skill, skills_dir / skill.name)
+                for folder in every_dir:
+                    copy_skill(skill, folder / skill.name)
             report.append(f"Installed {len(extra)} ontology builder skills in {skills_dir}")
 
     runtimes = args.runtime or found["runtimes"]
@@ -395,6 +432,9 @@ def install(args: argparse.Namespace) -> list[str]:
         report.append(f"Enabled the superpowers plugin in {path}; Claude Code keeps it at its latest release")
     elif mode == "copy":
         tag, names = copy_superpowers(skills_dir, args.superpowers_repository)
+        for folder in every_dir[1:]:
+            for name in names:
+                copy_skill(skills_dir / name, folder / name)
         superpowers["version"] = tag
         report.append(f"Installed superpowers {tag}, {len(names)} skills, in {skills_dir}; "
                       "run setup again to take a newer release")
@@ -411,9 +451,11 @@ def install(args: argparse.Namespace) -> list[str]:
 
     if not args.no_measures:
         report.append("Next, set up the measures with the answers given: "
-                      + measures_command(args.skills_dir or found["skills_dir"], args))
+                      + measures_command(skills_dirs(args, found)[0], args,
+                                         args.host or found["host"],
+                                         args.ci or (found["ci"][0] if found["ci"] else "none")))
         if not args.no_page:
-            report += page_lines(args.skills_dir or found["skills_dir"], args)
+            report += page_lines(skills_dirs(args, found)[0], args)
     report.append("Nothing was committed or pushed; review the changes and commit them.")
     return report
 

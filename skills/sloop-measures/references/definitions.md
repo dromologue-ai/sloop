@@ -501,6 +501,10 @@ failed check, divide by those you could look up, and multiply by 100.
   failure in a check not named is ignored.
 - **AC-CHK-03.** Given no check source and no recorded results, the status is
   `no_source`.
+- **AC-CHK-04.** With no checks named, the measures job's own check on the
+  commit, `sloop-measures`, is left out: it measures the release and is no
+  part of it, and it fails on purpose while a verdict is overdue. Named in
+  `checks.names`, it counts like any other.
 
 ## Obligations discharged
 
@@ -652,6 +656,13 @@ because a ledger with holes should say how large they are. A team's figures
 are read beside its own history. Nothing in the ledger ranks one team against
 another, and no measure's reading is computed from it.
 
+**What the lab showed (schema 1.10.0).** Run with five teams in one
+repository, four things in the record needed saying. A pull request merged
+into another's branch ships when that one does. A pull request can belong to
+more than one team. A team missing from the configuration is a different hole
+from a forgotten label. And a bot's pull request has no team to give, so it is
+counted apart rather than as a hole. Each has a criterion below.
+
 **Who records it.** The repository's pipeline, never a person's agent: the
 measures job runs on every merge to the default branch, on every published
 release and every night. A pull request is read once it has merged, because a
@@ -684,6 +695,26 @@ write to the store.
   state.
 - **AC-LEDGER-07.** With no ledger source set, the measures file has no
   `ledger` block.
+- **AC-LEDGER-08.** A pull request merged into a branch other than the default
+  one keeps that branch as `into`. Where the branch is another pull request's,
+  merged at the same time or later, it names that one as `via` and is carried
+  by whatever release carried it, at every stop point it has none of its own,
+  so a stack whose outer pull request was squashed does not wait for a release
+  for ever. One merged into a release branch is carried only by a release
+  made from that branch.
+- **AC-LEDGER-09.** A pull request that names several teams keeps them all as
+  `teams`, the first as `team`, and is counted once for each in the teams'
+  figures and in what a release carried.
+- **AC-LEDGER-10.** A pull request naming only a team that `ledger.team.names`
+  does not list has no team, keeps the name as `unlisted_teams`, and
+  `unassigned` counts it as `team_not_listed` and names the teams, so a team
+  left out of the configuration shows as that and not as a forgotten label.
+- **AC-LEDGER-11.** A pull request opened by a bot is marked `automated` and
+  counted in `unassigned.automated`, apart from those with no team, story or
+  feature. Its body is not read for stories. In any body, folded sections,
+  code, comments, quoted lines and addresses are not read for stories, so the
+  release notes a dependency update quotes do not become this repository's
+  stories.
 
 ## How the measures fit together
 

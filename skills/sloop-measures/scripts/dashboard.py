@@ -303,7 +303,7 @@ def ledger_rows(document: dict[str, Any], team: str = "", author: str = "") -> l
     """The file's pull requests, narrowed to one team's or one author's when the page is drawn for them."""
     rows = (document.get("ledger") or {}).get("pull_requests", [])
     if team:
-        rows = [r for r in rows if r.get("team") == team]
+        rows = [r for r in rows if team in (r.get("teams") or [r.get("team")])]
     if author:
         rows = [r for r in rows if r.get("author") == author]
     return rows
@@ -312,7 +312,9 @@ def ledger_rows(document: dict[str, Any], team: str = "", author: str = "") -> l
 def ledger_groups(rows: list[dict[str, Any]], key: str) -> list[list[Any]]:
     groups: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
-        for name in (row.get(key) if key == "stories" else [row.get(key, "")]):
+        names = row.get(key) if key == "stories" else (row.get("teams") or [row.get(key, "")]) if key == "team" \
+            else [row.get(key, "")]
+        for name in names or [""]:
             groups.setdefault(name or "(none given)", []).append(row)
     out = []
     for name, found in sorted(groups.items()):
@@ -336,6 +338,21 @@ def ledger_section(document: dict[str, Any], team: str = "", author: str = "") -
            'the release that shipped its merge commit; one that no release has shipped is awaiting release. These '
            'counts are worked out by this page from the pull requests the measures file lists. A team is read beside '
            'its own history, never ranked against another.</p>']
+    bots = sum(1 for r in rows if r.get("automated"))
+    unlisted = sorted({t for r in rows for t in r.get("unlisted_teams", [])})
+    stacked = sum(1 for r in rows if r.get("via"))
+    notes = []
+    if bots:
+        notes.append(f"{bots} opened by a bot, which has no team, story or feature to give")
+    if unlisted:
+        notes.append("the configuration does not list " + ", ".join(esc(t) for t in unlisted)
+                     + ", so pull requests naming it have no team: add it to ledger.team.names or correct the marker")
+    if stacked:
+        notes.append(f"{stacked} merged into another pull request's branch and carried to release by that one")
+    if any(len(r.get("teams") or []) > 1 for r in rows):
+        notes.append("a pull request that names several teams is counted for each")
+    if notes:
+        out.append('<p class="muted">To read these counts: ' + "; ".join(notes) + ".</p>")
     head = ["Merged", "Released", "Awaiting release", "Median hours, merge to production",
             "Median hours, opened to production"]
     if not team and not author:
@@ -349,7 +366,7 @@ def ledger_section(document: dict[str, Any], team: str = "", author: str = "") -
                 bundles.setdefault((row[stage]["at"], stage, row[stage]["ref"]), []).append(row)
     releases = [[ref, stage, at[:16].replace("T", " "), len(found),
                  ", ".join(f"#{r['number']}" for r in sorted(found, key=lambda r: r["number"])),
-                 ", ".join(sorted({r["team"] for r in found if r.get("team")})),
+                 ", ".join(sorted({t for r in found for t in (r.get("teams") or [r.get("team")]) if t})),
                  ", ".join(sorted({k for r in found for k in r.get("stories", [])})),
                  ", ".join(sorted({r["feature"] for r in found if r.get("feature")}))]
                 for (at, stage, ref), found in sorted(bundles.items(), reverse=True)[:30]]

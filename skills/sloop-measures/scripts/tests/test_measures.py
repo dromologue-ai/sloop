@@ -915,6 +915,16 @@ class PastFailedCheck(unittest.TestCase):
         only_test = m.GitHubChecks(http, "o/r", ["test"])
         self.assertEqual(only_test.result("aaa"), "passed")
 
+    def test_the_measures_job_is_not_one_of_the_checks_a_release_must_pass(self):
+        # SPEC: AC-CHK-04
+        runs = [{"name": "test", "status": "completed", "conclusion": "success"},
+                {"name": "sloop-measures", "status": "completed", "conclusion": "failure"}]
+
+        def http(method, path, body):
+            return {"check_runs": runs} if "check-runs" in path else {"statuses": []}
+        self.assertEqual(m.GitHubChecks(http, "o/r", []).result("aaa"), "passed")
+        self.assertEqual(m.GitHubChecks(http, "o/r", ["sloop-measures"]).result("aaa"), "failed")
+
     def test_no_check_source_means_no_reading(self):
         # SPEC: AC-CHK-03
         events = [deploy(f"v{i}", f"2026-12-{i:02d}T00:00:00Z") for i in range(1, 7)]
@@ -1931,10 +1941,13 @@ class EveryCommit(unittest.TestCase):
         self.assertIn("--on-commit", out.getvalue())
 
 
-def pull(number, merged, sha="", title="", labels=(), branch="", body="", login="dana", created=None):
+def pull(number, merged, sha="", title="", labels=(), branch="", body="", login="dana", created=None,
+         base="main", bot=False):
     return {"number": number, "created_at": created or merged, "updated_at": merged or "2026-12-10T00:00:00Z",
             "merged_at": merged, "merge_commit_sha": sha, "title": title, "body": body,
-            "labels": [{"name": name} for name in labels], "head": {"ref": branch}, "user": {"login": login}}
+            "labels": [{"name": name} for name in labels], "head": {"ref": branch},
+            "base": {"ref": base, "repo": {"default_branch": "main"}},
+            "user": {"login": login, "type": "Bot" if bot else "User"}}
 
 
 def serving(pulls, files=None):
@@ -2032,7 +2045,80 @@ class Ledger(unittest.TestCase):
         self.assertEqual(ledger["features"][0]["awaiting_release"], 1)
         stories = {s["story"]: s for s in ledger["stories"]}
         self.assertEqual((stories["PAY-7"]["pull_requests"], stories["PAY-7"]["teams"]), ([41], ["payments"]))
-        self.assertEqual(ledger["unassigned"], {"without_team": 0, "without_story": 0, "without_feature": 1})
+        self.assertEqual(ledger["unassigned"], {"without_team": 0, "without_story": 0, "without_feature": 1,
+                                                "automated": 0, "team_not_listed": 0, "unlisted_teams": []})
+
+    def test_a_pull_request_merged_into_anothers_branch_ships_when_that_one_does(self):
+        # SPEC: AC-LEDGER-08
+        # Found in the lab: the outer pull request was squashed, so the inner one's merge commit never reached
+        # the default branch and it waited for a release for ever.
+        r = self.repo
+        r.commit("start", "2026-11-30T10:00:00Z")
+        r.tag("v1", "2026-11-30T12:00:00Z")
+        outer = r.commit("PAY-7 export, squashed (#61)", "2026-12-03T10:00:00Z")
+        r.tag("v2", "2026-12-04T10:00:00Z")
+        ledger = self.collected([
+            pull(60, "2026-12-02T10:00:00Z", "d" * 40, "PAY-7 search's part", ["team:search"],
+                 branch="search/part", base="payments/export"),
+            pull(61, "2026-12-03T10:00:00Z", outer, "PAY-7 export", ["team:payments"], branch="payments/export"),
+            pull(62, "2026-12-03T11:00:00Z", "e" * 40, "PAY-9 backport", ["team:payments"],
+                 branch="payments/backport", base="release/1.x"),
+        ])["document"]["ledger"]
+        rows = {p["number"]: p for p in ledger["pull_requests"]}
+        self.assertEqual((rows[60]["into"], rows[60]["via"]), ("payments/export", 61))
+        self.assertEqual(rows[60]["production"], rows[61]["production"])
+        self.assertEqual(rows[60]["hours_merge_to_production"], 48.0)
+        self.assertEqual(ledger["releases"][0]["pull_requests"], [60, 61])
+        self.assertEqual(rows[62]["into"], "release/1.x")  # a release branch: carried only by a release of its own
+        self.assertNotIn("via", rows[62])
+        self.assertNotIn("production", rows[62])
+        self.assertNotIn("into", rows[61])
+
+    def test_a_pull_request_that_names_several_teams_counts_for_each(self):
+        # SPEC: AC-LEDGER-09
+        r = self.repo
+        r.commit("start", "2026-11-30T10:00:00Z")
+        r.tag("v1", "2026-11-30T12:00:00Z")
+        a = r.commit("PAY-7 shared configuration (#70)", "2026-12-02T10:00:00Z")
+        r.tag("v2", "2026-12-04T10:00:00Z")
+        ledger = self.collected([pull(70, "2026-12-02T10:00:00Z", a, "PAY-7 shared", ["team:search", "team:payments"])],
+                                team={"marked_by": "label", "names": ["payments", "search"]})["document"]["ledger"]
+        row = ledger["pull_requests"][0]
+        self.assertEqual((row["team"], row["teams"]), ("payments", ["payments", "search"]))
+        self.assertEqual([(t["team"], t["merged"]) for t in ledger["teams"]], [("payments", 1), ("search", 1)])
+        self.assertEqual(ledger["releases"][0]["teams"], ["payments", "search"])
+
+    def test_a_team_the_configuration_does_not_list_is_named_as_the_hole_it_is(self):
+        # SPEC: AC-LEDGER-10
+        r = self.repo
+        r.commit("start", "2026-11-30T10:00:00Z")
+        ledger = self.collected([pull(71, "2026-12-02T10:00:00Z", "a" * 40, "PAY-7 import", ["team:data"])],
+                                team={"marked_by": "label", "names": ["payments"]})["document"]["ledger"]
+        self.assertEqual(ledger["pull_requests"][0]["team"], "")
+        self.assertEqual(ledger["pull_requests"][0]["unlisted_teams"], ["data"])
+        self.assertEqual((ledger["unassigned"]["without_team"], ledger["unassigned"]["team_not_listed"],
+                          ledger["unassigned"]["unlisted_teams"]), (1, 1, ["data"]))
+
+    def test_a_bots_pull_request_is_counted_apart_and_its_release_notes_are_not_stories(self):
+        # SPEC: AC-LEDGER-11
+        # Found in the lab: a dependency update's body quoted its upstream changelog, and twelve of that
+        # project's issue numbers were recorded as this repository's stories.
+        self.repo.config(work_items={"source": "github"}, ledger={"source": "github"})
+        notes = ("Bumps playwright.\n<details><summary>Release notes</summary>fixes #44630 and #44635</details>\n"
+                 "> quoted #44672\nhttps://github.com/example/shop/issues/44692#issuecomment-1\n")
+        result = m.collect(self.repo.path, ledger_http=serving([
+            pull(80, "2026-12-02T10:00:00Z", "a" * 40, "Bump playwright", body=notes + "also #44707",
+                 login="dependabot[bot]", bot=True),
+            pull(81, "2026-12-02T11:00:00Z", "b" * 40, "Export totals", ["team:payments"],
+                 body=notes + "Closes #12", branch="payments/export"),
+        ]))
+        ledger = result["document"]["ledger"]
+        rows = {p["number"]: p for p in ledger["pull_requests"]}
+        self.assertEqual((rows[80]["stories"], rows[80]["automated"]), ([], True))
+        self.assertEqual(rows[81]["stories"], ["GH-12"])  # its own words are read; what it quotes is not
+        self.assertEqual(ledger["unassigned"], {"without_team": 0, "without_story": 0, "without_feature": 1,
+                                                "automated": 1, "team_not_listed": 0, "unlisted_teams": []})
+        self.assertEqual(m.validate(result["document"], m.load_schema(), m.load_schema()), [])
 
     def test_the_file_with_a_ledger_validates_and_a_commit_run_keeps_it(self):
         # SPEC: AC-LEDGER-06
