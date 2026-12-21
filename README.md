@@ -38,7 +38,7 @@ releasing are weighted differently step by step, not owned one per step.
 | [sloop-practices](skills/sloop-practices/SKILL.md) | Choose which working practices a change runs: inferred at Scope, validated at Scaffold |
 | [sloop-measures](skills/sloop-measures/SKILL.md) | Measure how well delivery runs across many changes, ten measures computed from the team's own records into one shared file on the remote, including the time to a version, to production and to customers |
 | [sloop-measures-install](skills/sloop-measures-install/SKILL.md) | Set the measures up in any repository in one step, with or without the rest of the S Loop |
-| [sloop-setup](skills/sloop-setup/SKILL.md) | Set the whole S Loop up in a team's repository in one sitting: twelve questions, each with a page to read first, then the skills, superpowers and the measures installed |
+| [sloop-setup](skills/sloop-setup/SKILL.md) | Set the whole S Loop up in a team's repository in one sitting: thirteen questions, each with a page to read first, then the skills, superpowers and the measures installed |
 
 ## A wrapper around superpowers
 
@@ -104,7 +104,7 @@ repository in the agent and say:
 > Clone https://github.com/dromologue-ai/sloop and run its sloop-setup skill on this repository.
 
 The [setup skill](skills/sloop-setup/SKILL.md) reads the repository, asks
-twelve questions about how the team works, each with a page to read before
+thirteen questions about how the team works, each with a page to read before
 answering, then installs the nine skills where your agent reads them, brings in
 superpowers at its latest release, writes the answers to `sloop.json` and sets
 up the measures. It commits nothing, so everything it writes goes through your
@@ -180,6 +180,16 @@ readings are. It needs no server, and the nightly job writes it into the store
 beside the readings, so a team can open or publish it with nothing else running,
 and [dashboard.md](skills/sloop-measures/references/dashboard.md) specifies it
 for a team that would rather build its own.
+
+A repository usually carries several teams, so beneath the measures the script
+keeps a ledger: every merged pull request with its team, its stories and its
+feature, reconciled with the release that carried it. The page shows what each
+release bundled and what is merged and still awaiting release, and it is kept
+three ways, each a static HTML file any browser or agent can open: one page for
+everyone who uses the repository, one for each team, and, on request, one of a
+person's own pull requests that is never stored. The recording is done by the
+repository's pipeline on every merge, every published release and every night,
+never by a person's agent.
 
 The quickest route is the install skill. Install the two measures skills where
 your agent reads skills, open the repository you want measured, and ask the
@@ -257,7 +267,7 @@ pass `--skills-dir` to choose another.
 Every skill is compatible with [Skill-O](https://skill-ontology.ai/) 1.2, the
 open standard for declaring what a skill is about in a formal ontology. All
 nine carry the same ontology, the S Loop ontology
-(`https://dromologue.ai/ns/sloop#`, version 1.6.0), and because they share its
+(`https://dromologue.ai/ns/sloop#`, version 1.7.0), and because they share its
 IRI and major version, Skill-O treats them as one practice: a set of skills
 that agree on what the things they talk about are.
 
@@ -290,7 +300,7 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 3.0.0. Each release is tagged here, and each skill's version is
+This is S Loop 3.1.0. Each release is tagged here, and each skill's version is
 in its front matter. A merge to main that raises the version on this line is
 published as a release by the `release` workflow, with the merge's message as
 its notes.

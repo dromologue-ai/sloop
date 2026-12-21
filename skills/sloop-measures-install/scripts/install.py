@@ -345,6 +345,17 @@ def install(args: argparse.Namespace) -> list[str]:
     if len(found["tag_families"]) > 1:
         plan.append("Tag families found: " + ", ".join(f"{k} ({n})" for k, n in found["tag_families"].items())
                     + ". Say which marks a version, production and customer release.")
+    ledger = (args.ledger or ("github" if found["github"] else "none")) == "github"
+    if ledger and not found["github"]:
+        raise Refusal("--ledger github reads pull requests from GitHub, and origin is not on GitHub.")
+    marked = {"label": "a team:<name> label", "codeowners": "the CODEOWNERS owner of most of its files",
+              "branch": "a <team>/ branch prefix", "title": "a <team>: title prefix"}[args.team_marker]
+    plan.append(
+        f"Pull requests: each merged one recorded by team ({marked}"
+        + (f"; teams {', '.join(args.team)}" if args.team else "; say which teams with --team")
+        + "), story and feature (a feature:<name> label), and reconciled with the release that carried it"
+        + ("; authors kept, for a page of one's own" if args.ledger_authors else "")
+        if ledger else "Pull requests: not recorded by team, story and feature (no ledger on this host)")
     plan += [
         f"Measures job (every push and nightly): {WORKFLOW}" if ci == "github" else
         "Measures job: none written; run `measures.py collect` on every push and nightly from your CI",
@@ -390,6 +401,12 @@ def install(args: argparse.Namespace) -> list[str]:
         init += [f"--{stage}-source", source]
         if pattern_for:
             init += [f"--{stage}-tag-pattern", pattern_for]
+    if ledger:
+        init += ["--ledger", "github", "--team-marker", args.team_marker]
+        for team in args.team:
+            init += ["--team", team]
+        if args.ledger_authors:
+            init.append("--ledger-authors")
     if args.store_on_default_branch:
         init.append("--store-on-default-branch")
     if args.force:
@@ -455,6 +472,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--obligation-check", action="append", default=[],
                         help="a CI check that encodes one selected obligation; repeat for more")
     parser.add_argument("--ci", choices=["none", "github"], default="", help="write the nightly job for this CI")
+    parser.add_argument("--ledger", choices=["none", "github"], default="",
+                        help="record every merged pull request by team, story and feature (default on GitHub: github)")
+    parser.add_argument("--team", action="append", default=[], help="a team that works in the repository; repeat for more")
+    parser.add_argument("--team-marker", choices=["label", "codeowners", "branch", "title"], default="label",
+                        help="how a pull request says which team it is from (default: a team:<name> label)")
+    parser.add_argument("--ledger-authors", action="store_true",
+                        help="keep each pull request's author, so a person can draw a page of their own")
     parser.add_argument("--store-on-default-branch", action="store_true",
                         help="keep the measures on the default branch rather than a branch of their own")
     parser.add_argument("--force", action="store_true", help="replace an existing configuration and job")

@@ -30,6 +30,8 @@ in [setup.md](setup.md).
 | `event.withdrawn` | A recorded event withdrawn, `ref` naming it, with a short `reason`; the withdrawn event stays in the record and no reading counts it | Recorded with `record-step --withdraw` |
 | `customer.released` | A release reaching customers, such as general availability or an app store release | Customer release tags, releases published on the code host, a recording from the release pipeline, or a handover line marked `"stage": "customer"` |
 
+| `pull_request.merged` | A merged pull request: when it was opened and merged, its merge commit, the team it came from, the stories it names and the feature it belongs to | The code host's pull requests, read once merged (the ledger, below) |
+
 The commits the measures script writes itself, those whose subject starts
 `measures:`, are data rather than change, and no event is made from them.
 
@@ -613,6 +615,75 @@ little evidence carries what is known so far, marked as to date.
   rejects a to-date value on a reading whose status is not
   `insufficient_evidence`; the readings written as RDF carry what they cover
   and their to-date values.
+
+## The ledger: pull requests by team, story and feature
+
+Several teams work in one repository, each merging its own pull requests, and a
+release bundles whatever has merged since the one before it. The ten measures
+read the repository as one system. The ledger keeps the record underneath
+them: every merged pull request, whose it was, what it was for, and which
+release carried it.
+
+Each merged pull request is one `pull_request.merged` event. Its **team** is
+read from the marker the team chose in `ledger.team.marked_by`: a label
+(`team:payments`), the CODEOWNERS owner of most of the files it changed, a
+branch prefix (`payments/…`) or a title prefix (`payments: …`). Its **stories**
+are the work item keys in its title, body and branch name, read the way commit
+messages are. Its **feature** is a label (`feature:month-end`). Titles and
+bodies are read for keys and never stored. The author's login is kept only
+where `ledger.authors` is on.
+
+**Reconciliation.** A pull request is carried by the first release that shipped
+its merge commit, at each of the three stop points: the production deployment,
+the version and the customer release. This holds for a merge commit, a squash
+and a rebase alike, because each leaves the commit the code host names on the
+default branch. A pull request no release has shipped is *awaiting release*.
+The reconciliation is worked out again on every collection, from the events
+and the repository's own tags and records, so a release tagged after the last
+full collection is reconciled by the next commit's collection with no
+credentials.
+
+The measures file's `ledger` block lists the pull requests in the lookback,
+what each release carried (its pull requests, teams, stories and features), and
+a count for each team, feature and story: merged, released, awaiting release,
+and the median hours from merge to production and from opening to production.
+`unassigned` counts the pull requests with no team, no story and no feature,
+because a ledger with holes should say how large they are. A team's figures
+are read beside its own history. Nothing in the ledger ranks one team against
+another, and no measure's reading is computed from it.
+
+**Who records it.** The repository's pipeline, never a person's agent: the
+measures job runs on every merge to the default branch, on every published
+release and every night. A pull request is read once it has merged, because a
+workflow run for a pull request from a fork has a read-only token and cannot
+write to the store.
+
+### Acceptance criteria
+
+- **AC-LEDGER-01.** Given a merged pull request with a team label, a feature
+  label and work item keys in its title and body, one `pull_request.merged`
+  event holds its number, when it was opened and merged, its team, feature and
+  stories as keys, and nothing of its title or body; a pull request closed
+  without merging makes no event.
+- **AC-LEDGER-02.** The team is read from the marker the configuration names:
+  a label, a branch prefix, a title prefix, or the CODEOWNERS owner of most of
+  the files changed, where the last matching rule owns a file; where
+  `ledger.team.names` is given, a team outside it is not recorded.
+- **AC-LEDGER-03.** The author's login is kept only where `ledger.authors` is
+  true.
+- **AC-LEDGER-04.** Given pull requests merged between two releases, each is
+  reconciled with the release that shipped its merge commit, with the hours
+  from merge and from opening to that release; one merged after the last
+  release has no release and is counted as awaiting release.
+- **AC-LEDGER-05.** The ledger lists what each release carried (pull requests,
+  teams, stories, features) and, for each team, feature and story, the count
+  merged, released and awaiting release with the median hours to production;
+  `unassigned` counts the pull requests with no team, story or feature.
+- **AC-LEDGER-06.** A measures file with a ledger validates, and a collection
+  made on a commit, with no credentials, keeps the ledger and its source's
+  state.
+- **AC-LEDGER-07.** With no ledger source set, the measures file has no
+  `ledger` block.
 
 ## How the measures fit together
 

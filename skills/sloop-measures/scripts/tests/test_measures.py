@@ -1929,3 +1929,181 @@ class EveryCommit(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 m.main(["collect", "--help"])
         self.assertIn("--on-commit", out.getvalue())
+
+
+def pull(number, merged, sha="", title="", labels=(), branch="", body="", login="dana", created=None):
+    return {"number": number, "created_at": created or merged, "updated_at": merged or "2026-12-10T00:00:00Z",
+            "merged_at": merged, "merge_commit_sha": sha, "title": title, "body": body,
+            "labels": [{"name": name} for name in labels], "head": {"ref": branch}, "user": {"login": login}}
+
+
+def serving(pulls, files=None):
+    def http(method, path, body):
+        if "/files" in path:
+            return (files or {}).get(int(path.split("/pulls/")[1].split("/")[0]), [])
+        return pulls if "page=1" in path else []
+    return http
+
+
+class Ledger(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Repo(Path(self.tmp.name))
+        run(self.repo.path, "git", "remote", "add", "origin", "https://github.com/example/shop.git")
+        os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+
+    def tearDown(self):
+        os.environ.pop("SLOOP_MEASURES_NOW", None)
+        self.tmp.cleanup()
+
+    def config(self, **ledger):
+        return m.merge(m.DEFAULT_CONFIG, {"work_items": {"project_keys": ["PAY", "SRCH"]},
+                                          "ledger": {"source": "github", **ledger}})
+
+    def read(self, pulls, files=None, **ledger):
+        config = self.config(**ledger)
+        reader = m.GitHubLedger(serving(pulls, files), config, "example/shop", self.repo.path, m.key_reader(config))
+        return {e["ref"]: e for e in reader.events(None)}
+
+    def test_a_merged_pull_request_is_recorded_by_team_story_and_feature(self):
+        # SPEC: AC-LEDGER-01
+        found = self.read([
+            pull(41, "2026-12-03T09:00:00Z", "a" * 40, "PAY-7 export totals", ["team:Payments", "feature:Month End"],
+                 body="Also closes PAY-8. Acme Ltd asked for this.", created="2026-12-01T09:00:00Z"),
+            pull(42, None, title="PAY-9 abandoned", labels=["team:payments"]),
+        ])
+        self.assertEqual(list(found), ["PR-41"])  # closed without merging is not in the ledger
+        event = found["PR-41"]
+        self.assertEqual((event["team"], event["feature"], event["links"]), ("payments", "month-end", ["PAY-7", "PAY-8"]))
+        self.assertEqual((event["at"], event["started"]), ("2026-12-03T09:00:00Z", "2026-12-01T09:00:00Z"))
+        self.assertNotIn("author", event)
+        self.assertNotIn("Acme", json.dumps(event))  # keys and times only
+        self.assertEqual(m.validate(event, {"$ref": "#/$defs/event"}, m.load_schema()), [])
+
+    def test_the_team_is_read_from_the_marker_the_team_chose(self):
+        # SPEC: AC-LEDGER-02
+        one = [pull(50, "2026-12-03T09:00:00Z", title="search: SRCH-1 ranking", branch="search/srch-1-ranking")]
+        self.assertEqual(self.read(one, team={"marked_by": "branch"})["PR-50"]["team"], "search")
+        self.assertEqual(self.read(one, team={"marked_by": "title"})["PR-50"]["team"], "search")
+        self.assertNotIn("team", self.read(one, team={"marked_by": "label"})["PR-50"])
+        self.assertNotIn("team", self.read(one, team={"marked_by": "title", "names": ["payments"]})["PR-50"])
+        (self.repo.path / "CODEOWNERS").write_text("*  @example/platform\n/services/pay/  @example/payments\n*.sql @example/data\n")
+        files = {50: [{"filename": "services/pay/export.py"}, {"filename": "services/pay/totals.py"},
+                      {"filename": "db/001.sql"}]}
+        self.assertEqual(self.read(one, files, team={"marked_by": "codeowners"})["PR-50"]["team"], "payments")
+
+    def test_the_author_is_kept_only_where_the_team_asked(self):
+        # SPEC: AC-LEDGER-03
+        one = [pull(51, "2026-12-03T09:00:00Z", login="Dana-K")]
+        self.assertEqual(self.read(one, authors=True)["PR-51"]["author"], "dana-k")
+        self.assertNotIn("author", self.read(one)["PR-51"])
+
+    def collected(self, pulls, **ledger):
+        self.repo.config(**{k: v for k, v in self.config(**ledger).items() if k in ("work_items", "ledger")})
+        return m.collect(self.repo.path, ledger_http=serving(pulls))
+
+    def test_each_pull_request_is_reconciled_with_the_release_that_carried_it(self):
+        # SPEC: AC-LEDGER-04, AC-LEDGER-05
+        r = self.repo
+        r.commit("start", "2026-11-30T10:00:00Z")
+        r.tag("v1", "2026-11-30T12:00:00Z")
+        a = r.commit("PAY-7 export totals (#41)", "2026-12-02T10:00:00Z")
+        b = r.commit("SRCH-1 ranking (#43)", "2026-12-03T10:00:00Z")
+        r.tag("v2", "2026-12-04T10:00:00Z")
+        c = r.commit("PAY-8 totals by month (#44)", "2026-12-05T10:00:00Z")
+        ledger = self.collected([
+            pull(41, "2026-12-02T10:00:00Z", a, "PAY-7 export", ["team:payments", "feature:month-end"],
+                 created="2026-12-01T10:00:00Z"),
+            pull(43, "2026-12-03T10:00:00Z", b, "SRCH-1 ranking", ["team:search"]),
+            pull(44, "2026-12-05T10:00:00Z", c, "PAY-8 totals", ["team:payments", "feature:month-end"]),
+        ])["document"]["ledger"]
+        rows = {p["number"]: p for p in ledger["pull_requests"]}
+        self.assertEqual(rows[41]["production"], {"ref": "v2", "at": "2026-12-04T10:00:00Z"})
+        self.assertEqual((rows[41]["hours_merge_to_production"], rows[41]["hours_start_to_production"]), (48.0, 72.0))
+        self.assertNotIn("production", rows[44])  # merged, and no release has carried it yet
+        self.assertEqual(ledger["releases"], [{
+            "ref": "v2", "stage": "production", "at": "2026-12-04T10:00:00Z", "pull_requests": [41, 43],
+            "teams": ["payments", "search"], "stories": ["PAY-7", "SRCH-1"], "features": ["month-end"]}])
+        teams = {t["team"]: t for t in ledger["teams"]}
+        self.assertEqual((teams["payments"]["merged"], teams["payments"]["released"],
+                          teams["payments"]["awaiting_release"]), (2, 1, 1))
+        self.assertEqual(teams["search"]["median_hours_merge_to_production"], 24.0)
+        self.assertEqual(ledger["features"][0]["feature"], "month-end")
+        self.assertEqual(ledger["features"][0]["awaiting_release"], 1)
+        stories = {s["story"]: s for s in ledger["stories"]}
+        self.assertEqual((stories["PAY-7"]["pull_requests"], stories["PAY-7"]["teams"]), ([41], ["payments"]))
+        self.assertEqual(ledger["unassigned"], {"without_team": 0, "without_story": 0, "without_feature": 1})
+
+    def test_the_file_with_a_ledger_validates_and_a_commit_run_keeps_it(self):
+        # SPEC: AC-LEDGER-06
+        r = self.repo
+        r.commit("start", "2026-11-30T10:00:00Z")
+        r.tag("v1", "2026-11-30T12:00:00Z")
+        a = r.commit("PAY-7 export totals (#41)", "2026-12-02T10:00:00Z")
+        r.tag("v2", "2026-12-04T10:00:00Z")
+        result = self.collected([pull(41, "2026-12-02T10:00:00Z", a, "PAY-7 export", ["team:payments"])])
+        m.write_events(r.path, result["events"])
+        m.write_document(r.path, result["document"])
+        self.assertEqual(m.validate_all(r.path), [])
+        again = m.collect(r.path, on_commit=True)  # no credentials, no outside service
+        self.assertEqual(again["document"]["ledger"], result["document"]["ledger"])
+        self.assertIn("ledger", [s["id"] for s in again["document"]["sources"]])
+
+    def test_without_a_ledger_source_the_file_has_no_ledger(self):
+        # SPEC: AC-LEDGER-07
+        self.repo.commit("start", "2026-11-30T10:00:00Z")
+        self.repo.config()
+        self.assertNotIn("ledger", m.collect(self.repo.path)["document"])
+
+    def page_ledger(self):
+        r = self.repo
+        r.commit("start", "2026-11-30T10:00:00Z")
+        r.tag("v1", "2026-11-30T12:00:00Z")
+        a = r.commit("PAY-7 export totals (#41)", "2026-12-02T10:00:00Z")
+        b = r.commit("SRCH-1 ranking (#43)", "2026-12-03T10:00:00Z")
+        r.tag("v2", "2026-12-04T10:00:00Z")
+        c = r.commit("PAY-8 totals by month (#44)", "2026-12-05T10:00:00Z")
+        return self.collected([
+            pull(41, "2026-12-02T10:00:00Z", a, "PAY-7 export", ["team:payments", "feature:month-end"], login="dana"),
+            pull(43, "2026-12-03T10:00:00Z", b, "SRCH-1 ranking", ["team:search"], login="sam"),
+            pull(44, "2026-12-05T10:00:00Z", c, "PAY-8 totals", ["team:payments"], login="dana"),
+        ], authors=True)
+
+    def test_the_page_shows_the_ledger_for_every_team_one_team_or_one_author(self):
+        # SPEC: AC-DASH-10
+        result = self.page_ledger()
+        events = list(result["events"].values())
+        everyone = dash.render(result["document"], events)
+        self.assertIn("Showing every team: 3 merged pull requests", everyone)
+        self.assertIn("<h4>By team</h4>", everyone)
+        self.assertIn("#41, #43", everyone)  # what v2 carried
+        self.assertIn("Merged and awaiting release", everyone)
+        self.assertNotIn("dana", everyone)  # no names on the shared page
+        search = dash.render(result["document"], events, team="search")
+        self.assertIn("Showing team search: 1 merged pull requests", search)
+        self.assertNotIn("PAY-7", search.split("by team, story and feature")[1].split("S Loop runs")[0])
+        mine = dash.render(result["document"], events, author="dana")
+        self.assertIn("Showing author dana: 2 merged pull requests", mine)
+        self.assertNotIn("<script", everyone)
+        plain = dict(result["document"])
+        plain.pop("ledger")
+        self.assertIn("No source set up. Set <code>ledger.source</code>", dash.render(plain, events))
+
+    def test_the_store_keeps_a_page_for_each_team_and_none_for_a_person(self):
+        # SPEC: AC-DASH-11
+        result = self.page_ledger()
+        r = self.repo
+        m.write_events(r.path, result["events"])
+        m.write_document(r.path, result["document"])
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(m.main(["--root", str(r.path), "--local", "dashboard", "--store"]), 0, err.getvalue())
+            mine = r.path / "mine.html"
+            self.assertEqual(m.main(["--root", str(r.path), "--local", "dashboard", "--author", "dana",
+                                     "--out", str(mine)]), 0, err.getvalue())
+            with self.assertRaises(SystemExit):  # a person's page is never kept in the shared store
+                m.main(["--root", str(r.path), "--local", "dashboard", "--store", "--author", "dana"])
+        self.assertEqual(sorted(p.name for p in (r.path / "measures" / "teams").glob("*.html")),
+                         ["payments.html", "search.html"])
+        self.assertIn("Showing team payments", (r.path / "measures" / "teams" / "payments.html").read_text())
+        self.assertIn("Showing author dana", mine.read_text())

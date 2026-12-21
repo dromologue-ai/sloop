@@ -6,7 +6,7 @@ in this bundle installs commands, so the phrase does the same work everywhere.
 
 | Phrase | Step | What it does |
 |---|---|---|
-| set up the S Loop | setup | read the repository, ask the twelve setup questions, install the skills and superpowers, and write `sloop.json` |
+| set up the S Loop | setup | read the repository, ask the thirteen setup questions, install the skills and superpowers, and write `sloop.json` |
 | run the loop | start | begin at the chosen tier, or assess the current state |
 | initialise | setup | create the specification, the coverage matrix, the plan and the constitution documents |
 | review the principles | Scope | review or amend the constitution, versioned |

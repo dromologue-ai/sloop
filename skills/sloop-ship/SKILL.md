@@ -17,7 +17,7 @@ metadata:
   version: "3.0.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.6.0"
+  ontology-version: "1.7.0"
   skill-o: "1.2"
 ---
 

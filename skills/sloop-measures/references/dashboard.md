@@ -113,7 +113,9 @@ discharged, where it is higher.
    and read by a screen reader.
 6. **Data, never markup.** Every value read from the files is escaped before
    it reaches the page, so nothing in a record can change the page.
-7. **No names.** The page shows keys, times and counts, as the files do.
+7. **No names.** The page shows keys, times and counts, as the files do. The
+   one exception is a page a person draws of their own pull requests with
+   `--author`, which is written where they ask and never kept in the store.
 8. **Its own age, said first.** The page says when the store was last
    collected, and when that is more than two days before the page is drawn it
    says so above everything else, so a page whose nightly job stopped is not
@@ -121,6 +123,28 @@ discharged, where it is higher.
 9. **Withdrawn is gone, backfilled is marked.** An event withdrawn with
    `event.withdrawn` is left out of every count; a step recorded after the
    event is marked as backfilled wherever its time is shown.
+
+## The ledger on the page
+
+Where the measures file has a `ledger` block, the page shows the pull requests
+by team, by feature and by story (merged, released, awaiting release, and the
+median hours from merge and from opening to production), what each of the last
+thirty releases carried, and the pull requests merged and awaiting release.
+These counts are worked out by the page from the pull requests the file lists,
+and the page says so. A team is shown beside its own figures and never ranked.
+
+One page serves three readers, each as static HTML that any browser, agent or
+harness can open:
+
+| Page | Drawn with | Kept |
+|---|---|---|
+| Everyone who uses the repository | `measures.py dashboard --store` | `measures/dashboard.html` in the store |
+| One team | the same command writes one for each team in the ledger | `measures/teams/<team>.html` in the store |
+| One person | `measures.py dashboard --author <login> --out <file>` | where they ask, never in the store; needs `ledger.authors` |
+
+`--team <team> --out <file>` draws one team's page anywhere else. On a team's
+or a person's page the ten measures are still the repository's, and the ledger
+is narrowed to that team's or person's pull requests.
 
 ## Readings to date
 
@@ -163,6 +187,14 @@ date".
   marked in the runs table; and a withdrawn step is not shown.
 - **AC-DASH-08.** Given a configuration whose `measured_from` names a day, the
   page counts no event dated before it (AC-PER-02).
+- **AC-DASH-10.** Given a measures file with a ledger, the page shows the pull
+  requests by team, feature and story, what each release carried and the pull
+  requests awaiting release, with no author on it and no script; drawn for one
+  team or one author it shows only their pull requests and says whose; given
+  no ledger, it says no source is set up.
+- **AC-DASH-11.** `dashboard --store` keeps the shared page and one page for
+  each team in the ledger; a page for one author is written only with `--out`,
+  and `--store` with `--team` or `--author` is refused.
 - **AC-DASH-09.** Given a to-date value, the card shows it marked as to date
   with what it is, and neither the trend nor the 90-day comparison uses it
   (AC-TODATE-07).

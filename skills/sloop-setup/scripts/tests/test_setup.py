@@ -170,6 +170,18 @@ class SetupTest(unittest.TestCase):
         _, out, _ = self.install(repo, "--no-measures", "--force")
         self.assertNotIn("install.py", out)
 
+    # SPEC: AC-SETUP-10
+    def test_offers_the_page_for_everyone_each_team_and_one_person(self):
+        repo = repository()
+        _, out, _ = self.install(repo, "--team", "payments", "--team-marker", "codeowners", "--personal-page")
+        self.assertIn("install.py --plan --team payments --team-marker codeowners --ledger-authors", out)
+        self.assertIn("measures/dashboard.html in the store, with one page for each team", out)
+        self.assertIn("dashboard --author <your login> --out my-measures.html", out)
+        self.assertEqual(json.loads((repo / "sloop.json").read_text())["page"], {"shared": True, "personal": True})
+        _, out, _ = self.install(repo, "--no-page", "--force")
+        self.assertNotIn("dashboard", out)
+        self.assertEqual(json.loads((repo / "sloop.json").read_text())["page"], {"shared": False, "personal": False})
+
     # SPEC: AC-SETUP-09
     def test_commits_nothing(self):
         repo = repository()

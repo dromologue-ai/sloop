@@ -412,6 +412,33 @@ growing. Recovery time in particular reads only once three failures have been
 recovered in a period, which a healthy repository may take a long time to
 reach.
 
+## Several teams, one repository: the ledger
+
+Set `ledger.source` to `github` (`init --ledger github`, and the installer's
+default on GitHub) and every merged pull request is recorded with its team, its
+stories and its feature, then reconciled with the release that carried it
+([definitions.md](definitions.md), "The ledger"). Say how a pull request names
+its team with `--team-marker`:
+
+| Marker | A pull request says its team by |
+|---|---|
+| `label` (the default) | a label `team:<name>`; change the prefix in `ledger.team.label_prefix` |
+| `codeowners` | the CODEOWNERS owner of most of the files it changed |
+| `branch` | its branch's prefix, `payments/pay-12-export` |
+| `title` | its title's prefix, `payments: export totals` |
+
+Name the teams with `--team` (repeated) to count only those; leave it out to
+count whatever the marker says. A feature is a label `feature:<name>`. Stories
+are the work item keys in the pull request's title, body and branch, so a
+squash merge that keeps `PAY-12` in its title is enough. `--ledger-authors`
+keeps each author's login, which is what lets a person draw a page of their
+own pull requests; leave it off and no login is stored.
+
+The job's own `GITHUB_TOKEN` reads the pull requests with the `pull-requests:
+read` permission the example job already asks for. Nothing is recorded by a
+person's agent: the job runs on every merge, every published release and every
+night.
+
 ## The dashboard
 
 `measures.py dashboard --store` writes the dashboard specified in
@@ -425,6 +452,13 @@ else running; open it from there or publish that file as a static page.
 collected, and warns when that is more than two days before it was drawn; so
 does `status`. A team building its own dashboard follows the same
 specification.
+
+With a ledger, the same command also keeps one page for each team, in
+`measures/teams/<team>.html`, and anyone can draw a page of their own pull
+requests with `measures.py dashboard --author <login> --out my-measures.html`,
+which is never kept in the store. Every page is one static HTML file with no
+script, so it opens the same in a browser, in Claude as an artifact, or in any
+other agent that can show a file.
 
 ## The measures as RDF
 
@@ -502,7 +536,9 @@ body. Never edit the figures on the page: the next run overwrites them.
 ## Privacy
 
 The files hold keys, timestamps and counts. No summary, title, description,
-name, email address or assignee is read into an event, and the schema refuses
+name, email address or assignee is read into an event, with one exception the
+team chooses: where `ledger.authors` is on, a merged pull request keeps its
+author's login. The schema refuses
 any event that carries a field outside its list. Issue titles often name
 clients; keeping them out is what lets the measures sit in an open repository.
 Events never hold an address either: the one address in the measures file is

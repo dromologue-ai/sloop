@@ -18,10 +18,10 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.15.0"
+  version: "2.16.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.6.0"
+  ontology-version: "1.7.0"
   skill-o: "1.2"
 ---
 
@@ -315,6 +315,22 @@ source that would feed it, from "Making every measure readable" in setup.md,
 so that the team decides which to leave off rather than finding out from an
 empty dashboard. The steps, and how
 the secrets are kept, are in [`references/setup.md`](references/setup.md).
+
+## Several teams, one repository
+
+A repository usually carries several teams, each merging its own pull requests,
+and a release bundles whatever merged since the last. Beneath the ten measures
+the script keeps a ledger: every merged pull request with the team it came
+from, the stories it names and the feature it belongs to, reconciled with the
+release that carried it at each stop point. It lists what each release
+carried, counts merged, released and awaiting release for each team, feature
+and story, and never ranks one team against another. The dashboard is kept as
+one shared page and one page for each team, and a person can draw a page of
+their own pull requests. The ledger is recorded by the repository's pipeline,
+on every merge, every published release and every night, never by a person's
+agent. Its definition is in
+[`references/definitions.md`](references/definitions.md) under "The ledger",
+and its setup in [`references/setup.md`](references/setup.md).
 
 ## When the measures are updated
 

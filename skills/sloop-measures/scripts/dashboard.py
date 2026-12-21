@@ -288,6 +288,86 @@ def as_text(caption: str, table_html: str) -> str:
 
 
 # --------------------------------------------------------------------------
+# The ledger: pull requests by team, story and feature, and what each release carried
+
+
+def median(values: list[float]) -> float | None:
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    middle = len(ordered) // 2
+    return round(ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2, 1)
+
+
+def ledger_rows(document: dict[str, Any], team: str = "", author: str = "") -> list[dict[str, Any]]:
+    """The file's pull requests, narrowed to one team's or one author's when the page is drawn for them."""
+    rows = (document.get("ledger") or {}).get("pull_requests", [])
+    if team:
+        rows = [r for r in rows if r.get("team") == team]
+    if author:
+        rows = [r for r in rows if r.get("author") == author]
+    return rows
+
+
+def ledger_groups(rows: list[dict[str, Any]], key: str) -> list[list[Any]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        for name in (row.get(key) if key == "stories" else [row.get(key, "")]):
+            groups.setdefault(name or "(none given)", []).append(row)
+    out = []
+    for name, found in sorted(groups.items()):
+        done = [r for r in found if "production" in r]
+        out.append([name, len(found), len(done), len(found) - len(done),
+                    median([r["hours_merge_to_production"] for r in done]),
+                    median([r["hours_start_to_production"] for r in done])])
+    return out
+
+
+def ledger_section(document: dict[str, Any], team: str = "", author: str = "") -> str:
+    if "ledger" not in document:
+        return ('<section class="card"><h3>Pull requests, by team, story and feature</h3>'
+                '<p class="muted">No source set up. Set <code>ledger.source</code> to <code>github</code> in '
+                '<code>measures/config.json</code> to record every merged pull request with its team, story and '
+                'feature, and the release that carried it.</p></section>')
+    rows = ledger_rows(document, team, author)
+    view = f"team {team}" if team else f"author {author}" if author else "every team"
+    out = ['<section class="card"><h3>Pull requests, by team, story and feature</h3>',
+           f'<p class="muted">Showing {esc(view)}: {len(rows)} merged pull requests in the record. Each is carried by '
+           'the release that shipped its merge commit; one that no release has shipped is awaiting release. These '
+           'counts are worked out by this page from the pull requests the measures file lists. A team is read beside '
+           'its own history, never ranked against another.</p>']
+    head = ["Merged", "Released", "Awaiting release", "Median hours, merge to production",
+            "Median hours, opened to production"]
+    if not team and not author:
+        out.append('<h4>By team</h4><div class="wrap">' + table(["Team", *head], ledger_groups(rows, "team")) + "</div>")
+    out.append('<h4>By feature</h4><div class="wrap">' + table(["Feature", *head], ledger_groups(rows, "feature")) + "</div>")
+    out.append(as_text("By story", table(["Story", *head], ledger_groups(rows, "stories"))))
+    bundles: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for row in rows:
+        for stage in ("production", "version", "customer"):
+            if stage in row:
+                bundles.setdefault((row[stage]["at"], stage, row[stage]["ref"]), []).append(row)
+    releases = [[ref, stage, at[:16].replace("T", " "), len(found),
+                 ", ".join(f"#{r['number']}" for r in sorted(found, key=lambda r: r["number"])),
+                 ", ".join(sorted({r["team"] for r in found if r.get("team")})),
+                 ", ".join(sorted({k for r in found for k in r.get("stories", [])})),
+                 ", ".join(sorted({r["feature"] for r in found if r.get("feature")}))]
+                for (at, stage, ref), found in sorted(bundles.items(), reverse=True)[:30]]
+    out.append('<h4>What each release carried</h4><div class="wrap">' + table(
+        ["Release", "Stop point", "At (UTC)", "Pull requests", "Numbers", "Teams", "Stories", "Features"], releases)
+        + "</div>")
+    waiting = [[f"#{r['number']}", r.get("team") or "(none given)", ", ".join(r.get("stories", [])),
+                r.get("feature", ""), r["merged_at"][:16].replace("T", " ")]
+               for r in sorted(rows, key=lambda r: r["merged_at"]) if "production" not in r]
+    out.append('<h4>Merged and awaiting release</h4>')
+    out.append('<div class="wrap">' + table(["Pull request", "Team", "Stories", "Feature", "Merged (UTC)"], waiting)
+               + "</div>" if waiting else '<p class="muted">None: every merged pull request has been released.</p>')
+    out.append("</section>")
+    return "".join(out)
+
+
+
+# --------------------------------------------------------------------------
 # The page
 
 
@@ -429,7 +509,7 @@ def when(run: dict[str, Any], step: str) -> str | None:
 
 
 def render(document: dict[str, Any], events: list[dict[str, Any]], title: str = "",
-           now: datetime | None = None) -> str:
+           now: datetime | None = None, team: str = "", author: str = "") -> str:
     """The page. `now` is when it is drawn, which sets whether its readings
     are flagged as stale; the default is the present moment."""
     now = now or datetime.now(timezone.utc)
@@ -558,6 +638,8 @@ Each measure is compared with its own history, never with an industry tier.</p>
                 out.append(measure_card(definitions[mid], readings, periods))
         out.append("</div>")
     out.append("</section>")
+
+    out.append(ledger_section(document, team, author))
 
     # S Loop runs
     runs = loop_runs(events)

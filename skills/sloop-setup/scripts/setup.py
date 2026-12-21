@@ -76,7 +76,10 @@ QUESTIONS = [
      [("Cycle time, and where its clock starts", DOCS + "docs/explainers/measures/cycle-time.md"),
       ("Setting up the tracker", DOCS + "skills/sloop-measures/references/setup.md")]),
     ("teams", "Which teams work in this repository, and how does a pull request say which team it is from?",
-     [("Setting up the measures", DOCS + "skills/sloop-measures/references/setup.md")]),
+     [("The ledger: pull requests by team, story and feature",
+       DOCS + "skills/sloop-measures/references/definitions.md#the-ledger-pull-requests-by-team-story-and-feature"),
+      ("Choosing the team marker",
+       DOCS + "skills/sloop-measures/references/setup.md#several-teams-one-repository-the-ledger")]),
     ("release", "How does a change reach production, and what marks a version, a production deployment and a "
                 "release to customers?",
      [("Time to version", DOCS + "docs/explainers/measures/time-to-version.md"),
@@ -100,7 +103,14 @@ QUESTIONS = [
     ("measures", "Turn the measures on, keep them on their own branch or the default branch, and who reads them?",
      [("The ten measures", DOCS + "docs/explainers/README.md#the-measures"),
       ("The measures skill", DOCS + "skills/sloop-measures/SKILL.md"),
-      ("The dashboard", DOCS + "skills/sloop-measures/references/dashboard.md")]),
+      ("The measures on a commit and on a schedule",
+       DOCS + "skills/sloop-measures/references/setup.md#the-scheduled-job-and-every-commit")]),
+    ("page", "Create the page that shows the measures: one for everyone who uses the repository, one for each "
+             "team, and one of your own pull requests?",
+     [("What the page shows", DOCS + "skills/sloop-measures/references/dashboard.md"),
+      ("The three pages, and who each is for",
+       DOCS + "skills/sloop-measures/references/dashboard.md#the-ledger-on-the-page"),
+      ("What is kept about a person, and what is not", DOCS + "skills/sloop-measures/references/setup.md#privacy")]),
 ]
 
 
@@ -285,7 +295,7 @@ def repo_root(target: str) -> Path:
 
 def answers(args: argparse.Namespace, found: dict[str, Any], superpowers: dict[str, Any]) -> dict[str, Any]:
     return {
-        "schema": "1.0.0",
+        "schema": "1.1.0",
         "runtimes": args.runtime or found["runtimes"] or ["other"],
         "skills_dir": args.skills_dir or found["skills_dir"],
         "host": {"kind": args.host or found["host"], "default_branch": args.default_branch or found["default_branch"]},
@@ -301,6 +311,8 @@ def answers(args: argparse.Namespace, found: dict[str, Any], superpowers: dict[s
         "ontology_skills": args.ontology_skills,
         "measures": {"on": not args.no_measures, "store": "default-branch" if args.store_on_default_branch else "measures",
                      "readers": args.reader},
+        "page": {"shared": not args.no_page and not args.no_measures,
+                 "personal": args.personal_page and not args.no_measures},
     }
 
 
@@ -324,7 +336,27 @@ def measures_command(skills_dir: str, args: argparse.Namespace) -> str:
         parts += ["--browse-url", f"'{args.browse_url}'"]
     for check in args.obligation_check:
         parts += ["--obligation-check", check]
+    for team in args.team:
+        parts += ["--team", team]
+    if args.team_marker != "label":
+        parts += ["--team-marker", args.team_marker]
+    if args.personal_page:
+        parts.append("--ledger-authors")
     return " ".join(parts)
+
+
+def page_lines(skills_dir: str, args: argparse.Namespace) -> list[str]:
+    """How each reader gets the page: static HTML, the same in any agent or browser."""
+    script = f"python3 {skills_dir}/sloop-measures/scripts/measures.py dashboard"
+    lines = ["The measures page for everyone is written by the measures job after each collection, as "
+             "measures/dashboard.html in the store, with one page for each team in measures/teams/. "
+             f"To open it now: {script} --out measures.html"]
+    if args.personal_page:
+        lines.append(f"A page of your own pull requests: {script} --author <your login> --out my-measures.html "
+                     "(written where you ask, never kept in the store)")
+    lines.append("Each page is one HTML file with no script: open it in a browser, or have the agent show it "
+                 "(in Claude, as an artifact).")
+    return lines
 
 
 def install(args: argparse.Namespace) -> list[str]:
@@ -380,6 +412,8 @@ def install(args: argparse.Namespace) -> list[str]:
     if not args.no_measures:
         report.append("Next, set up the measures with the answers given: "
                       + measures_command(args.skills_dir or found["skills_dir"], args))
+        if not args.no_page:
+            report += page_lines(args.skills_dir or found["skills_dir"], args)
     report.append("Nothing was committed or pushed; review the changes and commit them.")
     return report
 
@@ -401,7 +435,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tracker", default="none", help="where stories and features are kept")
     parser.add_argument("--browse-url", default="", help="the address that opens a ticket, with {key}")
     parser.add_argument("--team", action="append", default=[], help="a team that works in the repository; repeat")
-    parser.add_argument("--team-marker", default="label", help="how a pull request names its team: label, codeowners, branch or title")
+    parser.add_argument("--team-marker", default="label", choices=("label", "codeowners", "branch", "title"),
+                        help="how a pull request names its team (default: a team:<name> label)")
+    parser.add_argument("--no-page", action="store_true", help="do not set up the page that shows the measures")
+    parser.add_argument("--personal-page", action="store_true",
+                        help="also keep each pull request's author, so a person can draw a page of their own")
     parser.add_argument("--release-route", default="", help="how a change reaches production, in the team's words")
     parser.add_argument("--incidents", default="none", help="where failed deployments and incidents are recorded")
     parser.add_argument("--tier", default="standard", help="the default tier: guided, standard or lean")

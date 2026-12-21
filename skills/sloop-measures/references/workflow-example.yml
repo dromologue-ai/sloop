@@ -16,6 +16,14 @@
 # measurement never fails the job. The dashboard page is written beside the
 # readings, so the store branch holds the page the next morning.
 #
+# Several teams share one repository, so the job also keeps the ledger: every
+# merged pull request with its team, its stories and its feature, reconciled
+# with the release that carried it. It is recorded here, on the merge, on a
+# published release and every night, and never by a person's agent, so the
+# figures do not depend on anybody having a session open. A pull request is
+# read once it has merged: a workflow run for a pull request from a fork has a
+# read-only token and could not write to the store.
+#
 # Secrets (Settings, Secrets and variables, Actions): JIRA_BASE_URL, JIRA_EMAIL,
 # JIRA_API_TOKEN for a read-only service account, only if work items come from Jira;
 # CONFLUENCE_* only if the page is published. The job's own GITHUB_TOKEN reads the
@@ -31,6 +39,8 @@ on:
   push:
     branches-ignore: [measures] # the store's branch; name another if store.branch does
     paths-ignore: ["measures/**"] # a store kept on the default branch
+  release:
+    types: [published] # a release bundles pull requests; reconcile them as it is published
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:

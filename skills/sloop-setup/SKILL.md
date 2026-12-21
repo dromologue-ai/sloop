@@ -2,19 +2,19 @@
 name: sloop-setup
 description: >
   Setting the S Loop up in a team's own repository in one sitting: reads the
-  repository, asks twelve questions about how the team works (its agents, code
+  repository, asks thirteen questions about how the team works (its agents, code
   host, merge rules, CI, tracker, teams, release route, incidents, sprints,
-  default ceremony, superpowers and the measures), each with a page to read
+  default ceremony, superpowers, the measures and the page that shows them), each with a page to read
   before answering, then installs the S Loop skills, puts superpowers in at its
   latest release, writes the answers to sloop.json and hands the measures to
   their installer. Load when someone asks to install, set up, adopt, start with
   or integrate the S Loop, or to add it to a repository or an agent.
 license: CC-BY-4.0
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.6.0"
+  ontology-version: "1.7.0"
   skill-o: "1.2"
 ---
 
@@ -48,7 +48,7 @@ python3 skills/sloop-setup/scripts/setup.py --target path/to/repo --confirmer "P
    `python3 scripts/setup.py --target <repository> --plan`. It prints what the
    repository shows (its host and default branch, the CI systems, the agents
    already configured, any constitution and CODEOWNERS file, whether the
-   measures are installed) and the twelve questions, each with the pages to
+   measures are installed) and the thirteen questions, each with the pages to
    read first. It changes nothing.
 2. **Ask the questions, one at a time.** Offer what the plan found as a
    proposal the person can correct, and ask open only what it could not find.
@@ -81,7 +81,7 @@ python3 skills/sloop-setup/scripts/setup.py --target path/to/repo --confirmer "P
 5. **Where are the stories and features kept, and what address opens one ({key} for its key)?** Chosen apart from the code host: a repository on GitHub may keep its stories in Jira. The address is what turns a key into a link on the dashboard. `--tracker`, `--browse-url`.
    Read first: [Cycle time, and where its clock starts](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/measures/cycle-time.md); [Setting up the tracker](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/setup.md).
 6. **Which teams work in this repository, and how does a pull request say which team it is from?** Assume several teams share the repository. Each pull request is recorded against its team, story and feature, so the answer is the team names and the marker a pull request carries: a label, the CODEOWNERS entry for the files it touches, a branch prefix or a title prefix. `--team` (repeat), `--team-marker`.
-   Read first: [Setting up the measures](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/setup.md).
+   Read first: [The ledger: pull requests by team, story and feature](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/definitions.md#the-ledger-pull-requests-by-team-story-and-feature); [Choosing the team marker](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/setup.md#several-teams-one-repository-the-ledger).
 7. **How does a change reach production, and what marks a version, a production deployment and a release to customers?** Teams mean different things by "shipped", and the repository cannot say which is which. The three stop points are passed to the measures installer. `--release-route`.
    Read first: [Time to version](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/measures/time-to-version.md); [Change lead time](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/measures/change-lead-time.md); [Time to customer](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/measures/time-to-customer.md).
 8. **Where is a failed deployment or an incident recorded?** Without a source, change failure rate and recovery time can only be read from hotfixes. `--incidents`.
@@ -93,7 +93,10 @@ python3 skills/sloop-setup/scripts/setup.py --target path/to/repo --confirmer "P
 11. **Install superpowers (needed for the working disciplines) and the ontology builder skills?** superpowers runs the working disciplines, so leaving it out leaves the steps naming skills nobody has. The ontology builder skills are only needed by a team that models its domain. `--superpowers plugin|copy|none`, `--ontology-skills`.
    Read first: [superpowers, and what each of its skills does](https://github.com/obra/superpowers#readme); [Which S Loop discipline each superpowers skill runs](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/README.md#the-working-practices); [The ontology builder skills](https://github.com/dromologue-ai/sloop/blob/main/ontology-skills/README.md).
 12. **Turn the measures on, keep them on their own branch or the default branch, and who reads them?** On by default, kept on a branch of their own because the recording job pushes on every merge and most default branches are protected. `--no-measures`, `--store-on-default-branch`, `--reader` (repeat).
-   Read first: [The ten measures](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/README.md#the-measures); [The measures skill](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/SKILL.md); [The dashboard](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/dashboard.md).
+   Read first: [The ten measures](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/README.md#the-measures); [The measures skill](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/SKILL.md); [The measures on a commit and on a schedule](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/setup.md#the-scheduled-job-and-every-commit).
+13. **Create the page that shows the measures: one for everyone who uses the repository, one for each team, and one of your own pull requests?** On by default with the measures. The shared page and the team pages are written by the measures job into the store, so anyone with the repository can open them. A page of one person's own pull requests is drawn on request and never stored; it needs each author's login kept, so it is off unless somebody asks. Every page is one static HTML file with no script, so it works in a browser, in Claude as an artifact, and in any other agent. `--no-page`, `--personal-page`.
+   Read first: [What the page shows](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/dashboard.md); [The three pages, and who each is for](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/dashboard.md#the-ledger-on-the-page); [What is kept about a person, and what is not](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/setup.md#privacy).
+
 ## Who does what afterwards
 
 Setup is the only part that needs a person and an agent in the same sitting.
@@ -130,7 +133,7 @@ network that cannot reach GitHub.
 | `<skills dir>/<superpowers skill>/` | superpowers, for an agent other than Claude Code |
 | `.claude/settings.json` | the superpowers marketplace and plugin, for Claude Code |
 | `<skills dir>/<ontology builder skill>/` | the six ontology builder skills, where asked for |
-| `sloop.json` | the team's answers: agents, host, merge rule, CI, tracker, teams, release route, incidents, default tier and style, the constitution, the confirmer, superpowers and the measures |
+| `sloop.json` | the team's answers: agents, host, merge rule, CI, tracker, teams, release route, incidents, default tier and style, the constitution, the confirmer, superpowers, the measures and the pages chosen |
 
 A second run replaces the skills, which is how the S Loop and superpowers are
 upgraded, and keeps `sloop.json` as it is. `--force` replaces `sloop.json` as
@@ -176,6 +179,12 @@ installer's command with the answers that bear on it; with `--ontology-skills`
 it also copies the ontology builder skills.
 
 **AC-SETUP-09.** Setup commits nothing.
+
+**AC-SETUP-10.** Unless the page is left out, setup says where the measures
+page for everyone and for each team is kept and how to open it now, passes the
+teams and their marker to the measures installer, and with `--personal-page`
+also says how a person draws a page of their own pull requests and asks the
+installer to keep authors; `sloop.json` records which pages were chosen.
 
 ## References
 

@@ -11,10 +11,10 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.6.3"
+  version: "1.7.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
-  ontology-version: "1.6.0"
+  ontology-version: "1.7.0"
   skill-o: "1.2"
 ---
 
@@ -66,6 +66,15 @@ team's usual review.
    override it. Ask which
    CI checks, if any, encode the team's obligations. Do not ask about anything
    the plan already shows.
+
+   Ask which teams work in the repository and how a pull request says which
+   team it is from: a `team:<name>` label, the CODEOWNERS owner of the files it
+   changes (offer this where the plan found a CODEOWNERS file), a branch prefix
+   or a title prefix. On GitHub the installer records every merged pull
+   request by team, story and feature and reconciles it with the release that
+   carried it; the answer is `--team` (repeated) and `--team-marker`. Ask
+   whether anyone wants a page of their own pull requests, which needs each
+   author's login kept (`--ledger-authors`); leave it off unless they do.
 
    Always ask about sprints, because the dashboard draws every trend by
    sprint and the repository cannot say when the team's sprints run: the date
@@ -192,6 +201,12 @@ own, `measures`, in the same repository, and asks before using the default
 branch instead; the configuration names `measures` as `store.branch`, or the
 default branch when given `--store-on-default-branch`, and the next steps say
 where the nightly job keeps the readings and the page.
+
+**AC-INST-13.** On a GitHub remote the plan says each merged pull request will
+be recorded by team, story and feature and how a pull request names its team;
+given `--team`, `--team-marker` and `--ledger-authors`, the configuration's
+ledger holds the teams as keys, the marker and that authors are kept. Off
+GitHub no ledger is set up, and asking for one is refused.
 
 ## References
 
