@@ -22,7 +22,7 @@
   "work_items": {
     "source": "pull_requests",
     "project_keys": [],
-    "repository": "",
+    "repository": "dromologue-ai/sloop",
     "started_labels": [
       "in progress"
     ],
@@ -62,7 +62,7 @@
     "start": "2026-12-17",
     "length_days": 14
   },
-  "measured_from": "",
+  "measured_from": "2026-12-17",
   "checks": {
     "source": "github",
     "names": [
@@ -71,7 +71,7 @@
       "scripts (3.13)",
       "ontology-skills"
     ],
-    "repository": ""
+    "repository": "dromologue-ai/sloop"
   },
   "confluence": {
     "page_id": ""
