@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 GENERATOR_VERSION = "0.13.0"
-SCHEMA_VERSION = "1.10.0"
+SCHEMA_VERSION = "1.11.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
     "https://raw.githubusercontent.com/dromologue-ai/sloop/main/"
@@ -462,9 +462,29 @@ def write_events(root: Path, events: dict[str, dict[str, Any]]) -> list[str]:
 # Git
 
 
+REMOTE_COMMANDS = {"fetch", "push", "ls-remote"}
+
+
+def git_credentials() -> list[str]:
+    """In a pipeline whose checkout left no token on disk, as a hardened
+    workflow asks (persist-credentials: false), the job's own token is passed
+    to git for this one command. It is never written to the repository's
+    configuration, and nothing is passed outside a pipeline."""
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if not token or os.environ.get("GITHUB_ACTIONS") != "true":
+        return []
+    import base64
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    key = f"http.{server}/.extraheader"
+    # The empty value first clears a header an earlier checkout may have left, since
+    # the code host refuses a request that carries two.
+    return ["-c", f"{key}=", "-c", f"{key}=AUTHORIZATION: basic {basic}"]
+
+
 def git(root: Path, *args: str) -> str:
     result = subprocess.run(
-        ["git", "-C", str(root), *args],
+        ["git", *(git_credentials() if args and args[0] in REMOTE_COMMANDS else []), "-C", str(root), *args],
         check=False,
         capture_output=True,
         text=True,
@@ -2129,6 +2149,7 @@ def compute(
 
     linked_keys = {k for d in deployments for k in d.get("links", [])}
     started = {k for e in of_type.get("work_item.started", []) for k in (e["ref"], *e.get("links", []))}
+    issues = {e["ref"] for kind in ("work_item.started", "work_item.done") for e in of_type.get(kind, [])}
     with_items = [d for d in deployments if d.get("links")]
     checked = config["checks"]["source"] != "none" or "deployment.checked" in present
     quality: dict[str, Any] = {
@@ -2136,8 +2157,11 @@ def compute(
         "deployments_without_work_items": (
             round(1 - len(with_items) / len(deployments), 3) if deployments else None
         ),
+        # On GitHub a commit's `#12` may be an issue or a pull request, and a squash merge
+        # ends every subject with its pull request's number. Only a number the tracker
+        # has shown to be an issue is a work item, so only those can lack a start.
         "work_items_without_start": (
-            len({k for k in linked_keys if k not in started})
+            len({k for k in linked_keys if k not in started and (config["work_items"]["source"] != "github" or k in issues)})
             if config["work_items"]["source"] != "none" else None
         ),
         "versions": len(of_type.get("version.released", [])),
@@ -2399,7 +2423,13 @@ def collect(
             if kept in previous_sources and (kept == "checks" or obligation_checks):
                 sources.append(previous_sources[kept])
     elif config["checks"]["source"] == "github":
-        state = {"id": "checks", "adapter": "github", "status": "ok", "last_sync": fmt_time(as_of)}
+        state = {"id": "checks", "adapter": "github", "status": "ok", "last_sync": fmt_time(as_of),
+                 "counting": sorted(config["checks"]["names"])}
+        # A result is a judgement of the checks that counted when it was read. When the
+        # team names different ones, every result read from the code host is read again.
+        if previous_sources.get("checks", {}).get("counting", []) != state["counting"]:
+            events = {k: v for k, v in events.items()
+                      if not (v["type"] == "deployment.checked" and v["source"] == "github")}
         try:
             if checks_http:
                 reader = GitHubChecks(checks_http, config["checks"].get("repository") or "o/r", config["checks"]["names"])
@@ -3266,7 +3296,8 @@ class Store:
             identity = ["-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}"]
         git(self.path, *identity, "commit", "--quiet", "-m", message)
         result = subprocess.run(
-            ["git", "-C", str(self.path), "push", "--quiet", self.remote, f"HEAD:refs/heads/{self.branch}"],
+            ["git", *git_credentials(), "-C", str(self.path), "push", "--quiet", self.remote,
+             f"HEAD:refs/heads/{self.branch}"],
             check=False, capture_output=True, text=True,
         )
         if result.returncode != 0:

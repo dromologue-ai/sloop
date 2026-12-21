@@ -243,6 +243,15 @@ class GitHubIssuesClock(unittest.TestCase):
         self.assertEqual(reading(readings, "cycle-time", "rolling-30d")["value"], 3.0)
         self.assertEqual(quality["work_items_without_start"], 0)
 
+    def test_a_pull_request_number_in_a_subject_is_not_a_story_without_a_start(self):
+        # SPEC: AC-GH-05
+        # Found in the lab: every squash merge ends its subject with its pull request's number, and each
+        # was counted as a story that shipped with no start.
+        done = m.GitHubIssuesAdapter.event("GH-13", "work_item.done", m.parse_time("2026-12-03T00:00:00Z"))
+        events = [deploy("v1", "2026-12-04T00:00:00Z", ["GH-40", "GH-41", "GH-13"]), done]
+        _, quality = m.compute(as_map(events), GITHUB_CONFIG, OK_SOURCES, AS_OF)
+        self.assertEqual(quality["work_items_without_start"], 1)  # the issue, and neither pull request
+
     def test_incidents_are_issues_with_the_incident_label(self):
         # SPEC: AC-GH-03
         incident = {"number": 50, "state": "closed", "state_reason": "completed", "labels": [{"name": "incident"}],
@@ -925,6 +934,46 @@ class PastFailedCheck(unittest.TestCase):
         self.assertEqual(m.GitHubChecks(http, "o/r", []).result("aaa"), "passed")
         self.assertEqual(m.GitHubChecks(http, "o/r", ["sloop-measures"]).result("aaa"), "failed")
 
+    def test_the_results_are_read_again_when_the_named_checks_change(self):
+        # SPEC: AC-CHK-05
+        # Found in the lab: a release held back by an advisory scan stayed held after the team named the
+        # checks that count, because a result once recorded was never asked for again.
+        runs = [{"name": "test", "status": "completed", "conclusion": "success"},
+                {"name": "scan", "status": "completed", "conclusion": "failure"}]
+        asked = []
+
+        def http(method, path, body):
+            asked.append(path)
+            return {"check_runs": runs} if "check-runs" in path else {"statuses": []} if "/status" in path else []
+
+        def results(repo):
+            result = m.collect(repo.path, checks_http=http)
+            m.write_events(repo.path, result["events"])
+            m.write_document(repo.path, result["document"])
+            checked = {e["ref"]: e["kind"] for e in result["events"].values()
+                       if e["type"] == "deployment.checked" and not e.get("withdrawn")}
+            source = next(s for s in result["document"]["sources"] if s["id"] == "checks")
+            return checked, source
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            repo.commit("change", "2026-12-01T08:00:00Z")
+            repo.tag("v1", "2026-12-01T09:00:00Z")
+            repo.config(checks={"source": "github", "repository": "o/r"})
+            os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+            try:
+                checked, source = results(repo)
+                self.assertEqual((checked, source["counting"]), ({"v1": "failed"}, []))
+                before = len(asked)
+                results(repo)
+                self.assertEqual(len(asked), before)  # the same checks count, so nothing is asked again
+                repo.config(checks={"source": "github", "repository": "o/r", "names": ["test"]})
+                checked, source = results(repo)
+                self.assertEqual((checked, source["counting"]), ({"v1": "passed"}, ["test"]))
+                self.assertEqual(m.validate_all(repo.path), [])
+            finally:
+                os.environ.pop("SLOOP_MEASURES_NOW", None)
+
     def test_no_check_source_means_no_reading(self):
         # SPEC: AC-CHK-03
         events = [deploy(f"v{i}", f"2026-12-{i:02d}T00:00:00Z") for i in range(1, 7)]
@@ -1592,6 +1641,34 @@ class RunRecord(StoreCase):
         self.assertIn("Wrote measures/config.json", self.cli(self.bob, "init", "--store-on-default-branch", "--force"))
         written = json.loads((self.bob / "measures" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(written["store"]["branch"], "")
+
+    def test_in_a_pipeline_the_token_is_handed_to_git_and_stored_nowhere(self):
+        # SPEC: AC-STORE-09
+        # Found in the lab: a hardened checkout leaves no token on disk, so the job could not push the store.
+        from unittest import mock
+        self.assertEqual(m.git_credentials(), [])  # on a person's machine git is left as it is
+        pipeline = {"GITHUB_ACTIONS": "true", "GITHUB_TOKEN": "s3cret-token"}
+        with mock.patch.dict(os.environ, pipeline):
+            header = m.git_credentials()
+            self.assertEqual(header[:2], ["-c", "http.https://github.com/.extraheader="])  # an older one is cleared
+            self.assertTrue(header[3].startswith("http.https://github.com/.extraheader=AUTHORIZATION: basic "))
+            self.assertNotIn("s3cret-token", " ".join(header))
+            calls = []
+            real = subprocess.run
+
+            def watched(command, *args, **kwargs):
+                calls.append(command)
+                return real(command, *args, **kwargs)
+            with mock.patch.object(m.subprocess, "run", watched):
+                output = self.cli(self.alice.path, "collect")
+        self.assertIn("Pushed to origin/", output)
+        remote = [c for c in calls if c[0] == "git" and {"fetch", "push", "ls-remote"} & set(c)]
+        self.assertTrue(any("push" in c for c in remote) and any("fetch" in c for c in remote))
+        for command in calls:
+            if command[0] == "git":
+                self.assertEqual(header[3] in command, command in remote, command)
+        config = run(self.alice.path, "git", "config", "--list") + (self.alice.path / ".git" / "config").read_text()
+        self.assertNotIn("extraheader", config.lower())
 
     def test_a_change_to_the_configuration_on_the_default_branch_reaches_the_store(self):
         # SPEC: AC-STORE-08

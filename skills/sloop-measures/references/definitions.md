@@ -505,6 +505,10 @@ failed check, divide by those you could look up, and multiply by 100.
   commit, `sloop-measures`, is left out: it measures the release and is no
   part of it, and it fails on purpose while a verdict is overdue. Named in
   `checks.names`, it counts like any other.
+- **AC-CHK-05.** A result is a judgement of the checks that counted when it
+  was read, and the checks source records them as `counting`. When the team
+  names different ones, every result read from the code host is read again;
+  while they stay the same, a result is asked for once.
 
 ## Obligations discharged
 
@@ -775,6 +779,10 @@ compares a team with its own history and never prints a tier.
   live: Jira keys are read for a Jira tracker and GitHub numbers for GitHub
   Issues, from the same commit, and a repository on GitHub can keep its stories
   in Jira.
+- **AC-GH-05.** A number in a commit may be an issue or a pull request, and a
+  squash merge ends every subject with its pull request's number. Only a
+  number the tracker has shown to be an issue, by its start or its finish, is
+  counted in `work_items_without_start`.
 - **AC-SRC-01.** Given a work item source that refuses its credentials, the
   source is recorded as `auth_failed`, its last cursor is kept, and every
   reading that needs it has status `source_failed` and no value.
@@ -851,6 +859,11 @@ compares a team with its own history and never prints a tier.
   configuration: a change merged there is taken into the store by the next
   command that opens it, from any clone. Where the default branch carries
   none, the store's own copy stands.
+- **AC-STORE-09.** In a pipeline, the job's own token is handed to git for
+  each fetch and push and stored nowhere, so the job can push the store from
+  a checkout that leaves no token on disk; a header an earlier checkout left
+  is cleared first, since the code host refuses a request carrying two.
+  Outside a pipeline git is left as it is.
 - **AC-LOOP-01.** Each step recorded with `record-step` is kept in the
   repository's measures store whatever order it is recorded in, a fix keeps
   the finding it answers, two fixes recorded at the same time for different

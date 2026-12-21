@@ -28,11 +28,16 @@
 # commit whose message holds "[skip ci]" starts no workflow, this one included.
 # A release published by another workflow with its GITHUB_TOKEN starts none
 # either: GitHub does not let that token set off further runs. Where the
-# release pipeline publishes that way, add `python3 "$MEASURES_SCRIPT" collect`
-# as its last step, in this job's concurrency group, or leave it to the next
-# push or the night's run.
+# release pipeline publishes that way, name its workflow under `workflow_run`
+# below (the installer's --release-workflow does it), and this job runs when
+# that one finishes; or leave it to the next push or the night's run.
 #
-# Where the repository pins actions by commit, pin the two below the same way.
+# The workflow is hardened, so it passes a repository's own rules for
+# workflows unchanged. It starts read-only and the one job is given what it
+# needs. Both actions are pinned to a commit, with the version beside it for
+# the update bot to move. The checkout leaves no token on disk: the script
+# hands the job's token to git for each fetch and push and stores it nowhere.
+# No value is written into a shell script.
 #
 # Secrets (Settings, Secrets and variables, Actions): JIRA_BASE_URL, JIRA_EMAIL,
 # JIRA_API_TOKEN for a read-only service account, only if work items come from Jira;
@@ -54,13 +59,14 @@ on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+  # A release published by another workflow with its own GITHUB_TOKEN starts
+  # no run here. Name that workflow and this job follows it:
+  # workflow_run:
+  #   workflows: ["release"]
+  #   types: [completed]
 
 permissions:
-  contents: write
-  checks: read
-  statuses: read
-  pull-requests: read
-  issues: read
+  contents: read
 
 concurrency:
   group: sloop-measures
@@ -75,12 +81,21 @@ jobs:
   # release back.
   sloop-measures:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # the store's branch is pushed
+      checks: read
+      statuses: read
+      pull-requests: read
+      issues: read
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read by the script, never written to disk
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the measures read the whole history
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -89,7 +104,6 @@ jobs:
           JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 "$MEASURES_SCRIPT" collect
 
       - name: Report
@@ -119,12 +133,13 @@ jobs:
 
 # Where deployments are recorded as they happen (deployments.source "recorded"),
 # add this step to the end of the production deployment job, in the same
-# concurrency group, with contents: write and fetch-depth: 0:
+# concurrency group, with contents: write, fetch-depth: 0 and GITHUB_TOKEN in
+# the step's env:
 #
 #   - name: Record the deployment
 #     run: >
 #       python3 "$MEASURES_SCRIPT" record-deployment
-#       --ref "${{ github.run_id }}" --sha "${{ github.sha }}"
+#       --ref "$GITHUB_RUN_ID" --sha "$GITHUB_SHA"
 #
 # Add --unplanned when the deployment was made to fix or undo something in
 # production, and --checks passed or --checks failed where the pipeline knows
@@ -137,9 +152,11 @@ jobs:
 #   - name: Record the version
 #     run: >
 #       python3 "$MEASURES_SCRIPT" record-release --stage version
-#       --ref "${{ github.ref_name }}" --sha "${{ github.sha }}"
+#       --ref "$GITHUB_REF_NAME" --sha "$GITHUB_SHA"
 #
 #   - name: Record the customer release
+#     env:
+#       VERSION: ${{ inputs.version }}
 #     run: >
 #       python3 "$MEASURES_SCRIPT" record-release --stage customer
-#       --ref "ga-${{ github.run_id }}" --of "${{ inputs.version }}"
+#       --ref "ga-$GITHUB_RUN_ID" --of "$VERSION"

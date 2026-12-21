@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -124,6 +125,35 @@ class Install(unittest.TestCase):
         self.assertEqual(config["checks"]["names"], ["test", "specs"])
         workflow = (self.repo.path / ".github" / "workflows" / "measures.yml").read_text()
         self.assertIn("\n  sloop-measures:\n", workflow)
+
+    def test_the_job_it_writes_is_hardened(self):
+        # SPEC: AC-INST-17
+        # Found in the lab: a repository that tests its own workflows failed on the job as it was first written.
+        code, output = cli("--target", str(self.repo.path), "--source", str(SOURCE))
+        self.assertEqual(code, 0, output)
+        workflow = (self.repo.path / ".github" / "workflows" / "measures.yml").read_text()
+        live = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
+        self.assertIn("\npermissions:\n  contents: read\n", live)  # it starts read-only
+        self.assertIn("    permissions:\n      contents: write", live)  # and only the job may write
+        uses = re.findall(r"- uses: (\S+)", live)
+        self.assertEqual(len(uses), 2)
+        for action in uses:
+            self.assertRegex(action, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
+        self.assertIn("persist-credentials: false", live)
+        for script in re.findall(r"^\s+run: (.*)$", live, re.M):
+            self.assertNotIn("${{", script)
+        self.assertNotIn("pull_request_target", live)
+
+    def test_the_job_follows_a_workflow_that_publishes_with_its_own_token(self):
+        # SPEC: AC-INST-18
+        code, output = cli("--target", str(self.repo.path), "--source", str(SOURCE), "--plan")
+        self.assertIn("name it with --release-workflow", output)
+        code, output = cli("--target", str(self.repo.path), "--source", str(SOURCE),
+                           "--release-workflow", "release", "--release-workflow", "ship it")
+        self.assertEqual(code, 0, output)
+        self.assertIn("and after each run of release, ship it", output)
+        workflow = (self.repo.path / ".github" / "workflows" / "measures.yml").read_text()
+        self.assertIn('\n  workflow_run:\n    workflows: ["release", "ship it"]\n    types: [completed]\n', workflow)
 
     def test_reads_the_repository_before_asking(self):
         # SPEC: AC-INST-02
