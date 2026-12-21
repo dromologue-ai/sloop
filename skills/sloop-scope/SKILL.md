@@ -13,7 +13,7 @@ description: >
   the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.5.1"
+  version: "3.0.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.6.0"
@@ -160,41 +160,22 @@ and confirmed in the requester's words.**
 ## The conversation before the hypothesis
 
 This is the working discipline of step one, and it runs before the artefact is
-written.
+written. It is run by `superpowers:brainstorming`: look at the code, its history
+and what the requester pointed at before asking anything, ask one question at a
+time, get the requester describing before offering options, and play back what
+was understood. S Loop holds four things around it.
 
-**Look first.** Read what the requester pointed at, and the code, its history or
-the documents it connects to, until you can say how the relevant part works
-today and what the change would touch. Never ask what that reading answers, and
-never reopen what the requester has already decided.
+**The ground it covers.** What the change is for, why now, who it serves, what
+success looks like, the goals, the non-goals and the anti-goals, which are the
+outcomes that would make the change a failure even if it works as built. An
+anti-goal is usually the kill condition, stated before anybody has a reason to
+soften it.
 
-**Say back what you found.** Open with the request in your own words, what it
-is for and who it serves as far as the requester has said, and what the reading
-found that bears on it, each finding stated as what it means for the request.
-Where something found would change what is asked for, such as a constraint, a
-conflict or a cheaper route, say so plainly. Where you cannot tell why they want
-it, say what you take it to be for, as a reading they can correct.
-
-**Get them describing before offering options.** Until the reason is on the
-table, ask open questions with no example answers attached: options steer, and
-the requester's own words carry intent a list cannot. Once the reason is known,
-a decision with choices that can be named is sketched with each choice, what it
-costs and which you would pick.
-
-**One question at a time, built on the last answer.** Ask only where the answer
-would change the hypothesis and nothing read answers it; otherwise state your
-call and your reason as a proposal they can correct. Make each question specific
-to the change, so it helps the requester think through a case they may have
-missed. The ground to cover is what the change is for, why now, what success
-looks like, the goals, the non-goals and the anti-goals, which are the outcomes
-that would make the change a failure even if it works as built. An anti-goal is
-usually the kill condition, stated before anybody has a reason to soften it.
-
-**Play it back.** As soon as one part is understood, describe it back in a short
-paragraph: only what the requester said goes in as theirs, and anything you
-filled in goes in as your proposal with its reason. End each playback by asking
-what is wrong or missing. The hypothesis, boundary and kill condition are
-played back whole before Scaffold starts, and the requester's yes covers what
-they were shown and nothing more.
+**Where it ends.** The conversation ends in the Scope artefact, not in a design
+document of its own and not in a plan. The hypothesis, boundary and kill
+condition are played back whole before Scaffold starts, and the requester's yes
+covers what they were shown and nothing more. The plan is written at Scaffold,
+once the obligations are selected.
 
 **Split what is several changes.** Where the request is really several
 independent changes, say so, agree an order, and scope them one at a time: one

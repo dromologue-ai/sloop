@@ -31,6 +31,13 @@ C-area-NNN` in Style B, and `// OBLIGATION: OB-NN` on every check enforcing a
 selected obligation. `tests/traceability.<ext>` is the enforced coverage check
 stood up in Scaffold.
 
+**The team's setup**, `sloop.json` at the root of the repository, written once
+by the setup skill: the agents the team builds with, the host and default
+branch, who merges and which checks must pass, the CI system, the tracker, the
+teams, the release route, the default tier and specification style, the
+constitution's path, who confirms obligations, and how superpowers and the
+measures were installed. Every step reads it rather than asking again.
+
 **The measures**, `measures/measures.json`, with one event file a month in
 `measures/events/` and the team's choice of sources in `measures/config.json`.
 Written only by the measures script, never by hand, and kept once, on the

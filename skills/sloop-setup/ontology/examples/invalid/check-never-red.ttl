@@ -1,0 +1,8 @@
+# Planted fault: a check trusted without ever having been seen to fail.
+@prefix sloop: <https://dromologue.ai/ns/sloop#> .
+@prefix so: <https://skill-ontology.ai/ns#> .
+@prefix ex: <https://example.org/records/> .
+
+ex:it so:breaks sloop:CheckRule .
+
+ex:it a sloop:Check ; sloop:marker "SPEC: AC-PAY-03" ; sloop:seenRed false .

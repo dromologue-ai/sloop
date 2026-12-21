@@ -9,7 +9,7 @@ A test written after the code passes at once, and a test that passes at once
 may test the wrong thing, the implementation rather than the behaviour, or
 nothing at all. Watching a test fail for the expected reason, the behaviour
 missing rather than a typing error, is what shows it can catch the fault it is
-for. This move is the record of [test first](../working-practices/test-first.md),
+for. This move is the record of [test first](https://github.com/obra/superpowers/tree/main/skills/test-driven-development),
 one of the three practices no change may switch off.
 
 ## Without it

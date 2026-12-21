@@ -12,7 +12,7 @@ description: >
   whole is in the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.3.1"
+  version: "3.0.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.6.0"
@@ -35,7 +35,9 @@ something nobody has seen need different amounts of conversation, comparison and
 review. This skill makes the choice explicit: which working practices a change
 runs, inferred from what the change is, checked once the plan exists, and
 written down, so that a skipped practice is a decision somebody took and not a
-habit nobody noticed.
+habit nobody noticed. Most practices are run by a
+[superpowers](https://github.com/obra/superpowers) skill, named in the table
+below; this skill chooses whether each runs, and superpowers says how.
 
 Its unit is one change's selection. It chooses among the loop's own working
 disciplines. It does not choose the obligations, which Scaffold selects from the
@@ -83,20 +85,20 @@ Scope reading could not.
 
 ## The practices, and what switches each on
 
-| Practice | Written in | Runs |
-|---|---|---|
-| Evidence before claims | every step | Always |
-| Test first | Ship | Always, for any behaviour; not for a throwaway spike, generated code or configuration, and that exception is agreed |
-| Root cause before the fix | Ship | Always, for any failure met |
-| The conversation before the hypothesis | Scope | In full where the request is an ambition, names no outcome, or leaves open who it is for; reduced to one playback and a yes where everything that matters is in the request |
-| Approaches compared | Scaffold | Where more than one way of building is plausible; otherwise one line saying why there is one way |
-| Second reader of the plan | Scaffold | In Guided; or where a wrong plan would cost more than a day; or where the change cannot be undone, bears on security, or moves money or personal data |
-| Questions one at a time | Specify | Whenever Clarify runs |
-| Vertical slices | Specify | Where the change crosses more than one layer |
-| Review focus | Specify | Where the change accepts input from a person or another system |
-| Calls recorded, not stalls | Ship | Where the work runs unattended, by an agent or out of hours |
-| Fresh context, and starting again | Ship | Where an agent builds, or the work spans more than one session |
-| Review by somebody who did not build it | Ship | Always, once before release; also after each task where the tasks are independent and an agent builds them, or where the change bears on security |
+| Practice | Step | Run by | Runs |
+|---|---|---|---|
+| Evidence before claims | every step | `superpowers:verification-before-completion` | Always |
+| Test first | Ship | `superpowers:test-driven-development` | Always, for any behaviour; not for a throwaway spike, generated code or configuration, and that exception is agreed |
+| Root cause before the fix | Ship | `superpowers:systematic-debugging` | Always, for any failure met |
+| The conversation before the hypothesis | Scope | `superpowers:brainstorming` | In full where the request is an ambition, names no outcome, or leaves open who it is for; reduced to one playback and a yes where everything that matters is in the request |
+| Approaches compared | Scaffold | `superpowers:brainstorming`, then `superpowers:writing-plans` | Where more than one way of building is plausible; otherwise one line saying why there is one way |
+| Second reader of the plan | Scaffold | `superpowers:requesting-code-review` | In Guided; or where a wrong plan would cost more than a day; or where the change cannot be undone, bears on security, or moves money or personal data |
+| Questions one at a time | Specify | S Loop (Specify) | Whenever Clarify runs |
+| Vertical slices | Specify | S Loop (Specify) | Where the change crosses more than one layer |
+| Review focus | Specify | S Loop (Specify) | Where the change accepts input from a person or another system |
+| Calls recorded, not stalls | Ship | S Loop (Ship) | Where the work runs unattended, by an agent or out of hours |
+| Fresh context, and starting again | Ship | `superpowers:subagent-driven-development`, `superpowers:executing-plans` | Where an agent builds, or the work spans more than one session |
+| Review by somebody who did not build it | Ship | `superpowers:requesting-code-review`, `superpowers:receiving-code-review` | Always, once before release; also after each task where the tasks are independent and an agent builds them, or where the change bears on security |
 
 **The signals Scope reads.** What kind of change it is: new behaviour, a fix, a
 refactor, a change to a skill or a document, or a spike. Who builds it: a

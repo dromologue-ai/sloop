@@ -8,10 +8,10 @@ description: >
   through the loop, when choosing a ceremony tier or a specification style, when
   deciding how to number requirements, or when a delta is being drafted against
   the living specification. The four step files beside this one run the steps;
-  this one governs all four, and the course for all seven is in PLAN.md here.
+  this one governs all four, and the course for the whole loop is in PLAN.md here.
 license: CC-BY-4.0
 metadata:
-  version: "2.6.1"
+  version: "3.0.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.6.0"
@@ -49,7 +49,10 @@ file first on any S Loop work; the four step files run the steps.
 
 **It needs:** the change, and whether a constitution already exists. It asks
 for the maturity tier and the specification style where neither is settled, and
-proceeds on Standard and Style A rather than stalling on a preference.
+proceeds on Standard and Style A rather than stalling on a preference. Where the
+team ran [`../sloop-setup/SKILL.md`](../sloop-setup/SKILL.md), its answers are in
+`sloop.json` and are read from there: the default tier and style, the
+constitution's path, who confirms obligations and who merges.
 
 **It produces:** no artefact of its own. The step files produce the artefacts;
 this file decides how much ceremony they carry, how identifiers are numbered,
@@ -197,13 +200,16 @@ any claim.** The moves say what a step must produce; the working disciplines
 say how the work inside it is done: the conversation before a hypothesis, the
 plan an engineer new to the code could follow, the test watched failing before
 the code, the root cause found before the fix, the review by somebody who did
-not build it, and the command run before anything is called done. They are
-written into the step files so that a step copied on its own arrives with them,
-and they apply in every tier. A host that offers deeper versions of the same
-disciplines may add them inside a step's moves, never as a reordering of the
-loop. The one rule under all of them is that "should pass", "looks right" and
-"the agent said it worked" are not evidence: a claim of done cites the output
-of a check run after the last change.
+not build it, and the command run before anything is called done. S Loop does
+not write these out itself. It wraps Jesse Vincent's
+[superpowers](https://github.com/obra/superpowers) skills, always at their
+latest release, and each step names the superpowers skill that runs each of its
+disciplines. S Loop decides which disciplines a change runs, at which step, and
+which gate reads the result; superpowers says how the work is done. Where a
+superpowers skill names a file to write or a skill to run next, the step's own
+artefact and the loop's order win. The one rule under all of them is that
+"should pass", "looks right" and "the agent said it worked" are not evidence: a
+claim of done cites the output of a check run after the last change.
 
 ## Practices
 
@@ -313,24 +319,31 @@ than a review. It never means the oracle stood up after the behaviour, the
 obligations chosen after the oracle, or the code touched before the
 specification.
 
-## The working disciplines, and where each lives
+## The working disciplines, and what runs each
 
-Each discipline is written in full in the step that uses it, because a step
-travels on its own. This table is the index. Which of them a change runs, and at
-what weight, is inferred at Scope and validated at Scaffold through
-[`../sloop-practices/SKILL.md`](../sloop-practices/SKILL.md).
+Each discipline is run by a superpowers skill, named below in the form Claude
+Code uses (`superpowers:<skill>`; other agents load the skill by its bare name).
+The disciplines S Loop adds of its own are written in the step that uses them.
+Which disciplines a change runs, and at what weight, is inferred at Scope and
+validated at Scaffold through
+[`../sloop-practices/SKILL.md`](../sloop-practices/SKILL.md). Installing
+superpowers is covered in [`../sloop-setup/SKILL.md`](../sloop-setup/SKILL.md).
 
-| Discipline | Step | What it refuses |
-|---|---|---|
-| The conversation before the hypothesis | Scope | A question the repository or its history already answers, and options offered before the requester has described what they want |
-| Approaches compared, and the plan reviewed | Scaffold | A plan with one option in it, a placeholder line, a name that changes between tasks, or a costly plan no second reader has seen |
-| Questions one at a time, vertical slices, and the review focus | Specify | A batch of questions where one would do, a decomposition by layer, and an input the specification implies that no criterion exercises |
-| Test first | Ship | Code written before a test was seen to fail for the right reason |
-| Root cause before the fix | Ship | A fix proposed before the failure is reproduced and traced, and a fourth fix where three have failed |
-| Calls recorded, not stalls | Ship | Work parked on a question it could have decided, and a deviation from the plan nobody wrote down |
-| Fresh context, and starting again | Ship | Corrections piled on a failed attempt, and a long investigation kept in the context that has to build |
-| Review by somebody who did not build it | Ship | A release no second reader has seen, and a finding agreed to without being checked |
-| Evidence before claims | every step | A claim of done, fixed or passing with no fresh output behind it |
+| Discipline | Step | Run by | What it refuses |
+|---|---|---|---|
+| The conversation before the hypothesis | Scope | `superpowers:brainstorming` | A question the repository or its history already answers, and options offered before the requester has described what they want |
+| Approaches compared, and the plan written | Scaffold | `superpowers:brainstorming`, `superpowers:writing-plans` | A plan with one option in it, a placeholder line, or a name that changes between tasks |
+| Second reader of the plan | Scaffold | `superpowers:requesting-code-review`, on the plan | A costly plan no second reader has seen |
+| Questions one at a time, vertical slices, and the review focus | Specify | S Loop's own, in the Specify skill | A batch of questions where one would do, a decomposition by layer, and an input the specification implies that no criterion exercises |
+| Working in isolation | Ship | `superpowers:using-git-worktrees` | Work on a change mixed into another change's workspace |
+| Test first | Ship | `superpowers:test-driven-development` | Code written before a test was seen to fail for the right reason |
+| Root cause before the fix | Ship | `superpowers:systematic-debugging` | A fix proposed before the failure is reproduced and traced, and a fourth fix where three have failed |
+| Calls recorded, not stalls | Ship | S Loop's own, in the Ship skill | Work parked on a question it could have decided, and a deviation from the plan nobody wrote down |
+| Fresh context, and starting again | Ship | `superpowers:subagent-driven-development`, `superpowers:executing-plans`, `superpowers:dispatching-parallel-agents` | Corrections piled on a failed attempt, and a long investigation kept in the context that has to build |
+| Review by somebody who did not build it | Ship | `superpowers:requesting-code-review`, `superpowers:receiving-code-review` | A release no second reader has seen, and a finding agreed to without being checked |
+| Finishing | Ship | `superpowers:finishing-a-development-branch` | An integration whose suite was not run green on the integrated result |
+| Evidence before claims | every step | `superpowers:verification-before-completion` | A claim of done, fixed or passing with no fresh output behind it |
+| A change to a skill | all four | `superpowers:writing-skills`, inside S-method-07 | A skill edited without a scenario watched failing first |
 
 Four things still stop the work for a person, in every step and every tier: an
 action that cannot be undone, an action that bears on security, an effect
