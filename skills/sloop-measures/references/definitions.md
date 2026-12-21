@@ -783,6 +783,14 @@ dashboard say when the store was last collected, flag readings more than two
 days old, and list each run past its `release` step with no `verdict`, with
 how long it has waited.
 
+**A run does not end at its release.** Its verdict is due a day after the
+`release` step. Where the signal that settles the hypothesis can only be read
+later, the `release` step names that day with `--verdict-due YYYY-MM-DD`, and
+the verdict is due by the end of it. `record-step --step release` says when the
+verdict is due. `verdicts` lists every run released with no verdict and when
+each is due, and exits 1 once any is overdue, so a scheduled job or a check can
+stop on a run that was left open rather than only report it.
+
 - **AC-CLAIM-01.** Given an open run whose `scope` step claimed its change
   number, a requirement number and a version, a second `scope` for the same
   change from another branch is refused naming the first run's branch, a
@@ -803,3 +811,9 @@ how long it has waited.
   with no verdict and how long it has waited. A collection on a new day
   rewrites the measures file even when no reading changed, so its time is the
   time of the last collection.
+- **AC-VERDICT-01.** A `release` step makes its run's verdict due a day later,
+  or by the end of the day it names with `--verdict-due`; a named day before
+  the release, one that is not a day, or one named on another step is refused.
+  `verdicts` lists each run released with no verdict and when it is due, exits
+  0 while none is overdue and 1 once one is, and drops a run once its verdict
+  is recorded; `status` says which runs are overdue.

@@ -14,7 +14,7 @@ description: >
   change. The loop as a whole is in the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.7.1"
+  version: "2.8.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.6.0"
@@ -90,6 +90,18 @@ still running has published nothing; none of them is a release. A change that
 ships with no version of its own, such as a small follow-up between two
 versions, records `release` at its merge commit, linking the pull request, and
 its commits count towards the next version.
+
+**The run does not end at the release.** The session that records `release`
+reads the signal and records `verdict` before it ends, whenever the signal can
+be read that day. Where it cannot, because the hypothesis waits on use that has
+not happened yet, the `release` step names the day it can be read,
+`--verdict-due YYYY-MM-DD`, the release record says the same day, and the
+session leaves something that will come back on that day: a scheduled job, or
+a dated task with an owner. "To be read after release" with no day and nothing
+to bring it back is how a run is left open for good. `measures.py verdicts`
+lists every run released with no verdict and exits 1 once one is overdue; run
+it at the start of every run and in the scheduled job, and settle any overdue
+run before starting new work.
 
 **Releases come from the pipeline.** A release is cut by the repository's own
 pipeline when a merge raises the version, never by hand from a person's machine
@@ -202,7 +214,8 @@ against real signal.**
 **S-ship-05. The verdict is recorded and written as the next Scope.**
 - *Gate:* the release record carries a verdict read from the identified signal, and
   the delta that re-opens Scope cites it: what it settled, and what it changes
-  about the next change.
+  about the next change. The verdict is recorded on the day of the release, or
+  by the day the release named for it; `measures.py verdicts` shows none overdue.
 - *Read off:* the release record and the next change's Scope artefact.
 - *Rests on:* principle 2.
 - What did this settle, and what did it leave open?

@@ -1531,6 +1531,43 @@ class RunRecord(StoreCase):
         self.cli(self.alice.path, "collect")
         self.assertNotIn("Stale:", self.cli(self.bob, "status"))
 
+    def test_a_released_run_has_a_verdict_due_and_verdicts_fails_once_it_is_overdue(self):
+        # SPEC: AC-VERDICT-01
+        self.cli(self.alice.path, "collect")
+        self.assertIn("No run is waiting for a verdict.", self.cli(self.bob, "verdicts"))
+        self.cli(self.bob, "record-step", "--change", "076", "--step", "scope")
+        released = self.cli(self.bob, "record-step", "--change", "076", "--step", "release", "--link", "v6")
+        self.assertIn("record its verdict by 2026-12-17T00:00:00Z", released)
+        # A run whose signal is read later names the day; it may not be before the release or on another step.
+        self.cli(self.bob, "record-step", "--change", "077", "--step", "scope")
+        self.cli(self.bob, "record-step", "--change", "077", "--step", "release", "--link", "v6",
+                 "--verdict-due", "2026-12-23")
+        for refused in (["--step", "release", "--verdict-due", "2026-12-15"],
+                        ["--step", "release", "--verdict-due", "next-week"],
+                        ["--step", "build", "--verdict-due", "2026-12-23"]):
+            code, output = attempt(self.bob, "record-step", "--change", "078", *refused)
+            self.assertEqual(code, 2, (refused, output))
+
+        code, output = attempt(self.bob, "verdicts")
+        self.assertEqual(code, 0, output)
+        self.assertIn("Run 076: released 2026-12-16T00:00:00Z with no verdict; due by 2026-12-17T00:00:00Z.", output)
+        self.assertIn("Run 077: released 2026-12-16T00:00:00Z with no verdict; due by 2026-12-24T00:00:00Z.", output)
+
+        # Planted: two days on, run 076 has no verdict, so the check fails and status says so.
+        os.environ["SLOOP_MEASURES_NOW"] = "2026-12-18T00:00:00Z"
+        code, output = attempt(self.bob, "verdicts")
+        self.assertEqual(code, 1, output)
+        self.assertIn("Run 076: released 2026-12-16T00:00:00Z with no verdict; overdue since 2026-12-17T00:00:00Z.",
+                      output)
+        self.assertIn("Run 077: released 2026-12-16T00:00:00Z with no verdict; due by", output)
+        self.assertIn("run 076, released 2026-12-16T00:00:00Z, waiting 2 days; overdue since", self.cli(self.bob, "status"))
+
+        self.cli(self.bob, "record-step", "--change", "076", "--step", "verdict")
+        code, output = attempt(self.bob, "verdicts")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("Run 076", output)
+        self.assertEqual(self.cli(self.alice.path, "validate").strip().splitlines()[-1], "Valid.")
+
     def test_init_keeps_the_store_on_a_branch_of_its_own_and_every_command_finds_it(self):
         # SPEC: AC-STORE-05
         main_before = run(self.remote, "git", "rev-parse", "main").strip()

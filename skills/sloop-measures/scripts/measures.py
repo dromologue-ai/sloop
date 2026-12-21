@@ -331,6 +331,8 @@ STAGE_EVENTS = {"version": "version.released", "customer": "customer.released"}
 # The steps of one S Loop run, recorded as the run goes so the whole run, its
 # fixes included, can be read back from the repository it changed.
 LOOP_STEPS = ("scope", "scaffold", "specify", "build", "review", "fix", "release", "verdict")
+# A run's verdict is due a day after its release, unless the release names the day its signal can be read.
+VERDICT_GRACE = timedelta(days=1)
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # A step recorded this long after it ended is a backfill, and says why.
 BACKFILL_GRACE = timedelta(minutes=5)
@@ -2294,10 +2296,29 @@ def status_report(root: Path) -> tuple[list[str], dict[str, Any]]:
     for change, run in run_states(events).items():
         if run["released"] and not run["closed"]:
             waited = (now - parse_time(run["released"])).total_seconds()
+            overdue = now > parse_time(run["verdict_due"])
             lines.append(f"Released with no verdict: run {change}, released {run['released']}, "
-                         f"waiting {age_words(waited)}.")
+                         f"waiting {age_words(waited)}; "
+                         + (f"overdue since {run['verdict_due']}." if overdue else f"due by {run['verdict_due']}."))
             summary["runs"][change]["waiting_seconds"] = int(waited)
+            summary["runs"][change]["verdict_due"] = run["verdict_due"]
+            summary["runs"][change]["overdue"] = overdue
     return lines, summary
+
+
+def verdicts_report(root: Path, now: datetime) -> tuple[list[str], bool]:
+    """Each run released with no verdict, when its verdict is due, and
+    whether any is overdue. A run does not end at its release."""
+    lines, overdue = [], False
+    for change, run in run_states(live_events(load_events(root))).items():
+        if not run["released"] or run["closed"]:
+            continue
+        late = now > parse_time(run["verdict_due"])
+        overdue = overdue or late
+        lines.append(f"Run {change}: released {run['released']} with no verdict; "
+                     + (f"overdue since {run['verdict_due']}. Read its signal and record its verdict now."
+                        if late else f"due by {run['verdict_due']}."))
+    return (lines or ["No run is waiting for a verdict."]), overdue
 
 
 def age_words(seconds: float) -> str:
@@ -2336,7 +2357,7 @@ def shown_value(definition: dict[str, Any], reading: dict[str, Any]) -> str:
 
 def step_event(change: str, step: str, at: datetime, sha: str = "", links: list[str] | None = None,
                branch: str = "", claims: list[str] | None = None, recorded: datetime | None = None,
-               reason: str = "") -> dict[str, Any]:
+               reason: str = "", verdict_due: str = "") -> dict[str, Any]:
     """One step of an S Loop run. A run is read back as every step recorded
     against its change, in time order; a fix is a step of its own, linked to
     the finding or failed check it answers. A scope step carries the
@@ -2361,6 +2382,8 @@ def step_event(change: str, step: str, at: datetime, sha: str = "", links: list[
         event["branch"] = branch
     if claims:
         event["claims"] = sorted(set(claims))
+    if verdict_due:
+        event["verdict_due"] = verdict_due
     if recorded is not None:
         event["recorded_at"] = fmt_time(recorded)
         if recorded - at > BACKFILL_GRACE:
@@ -2381,13 +2404,21 @@ def run_states(events: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     runs: dict[str, dict[str, Any]] = {}
     for change, steps in loop_runs(events).items():
         scopes = [s for s in steps if s["kind"] == "scope"]
-        releases = [s["at"] for s in steps if s["kind"] == "release"]
+        releases = [s for s in steps if s["kind"] == "release"]
         closed = any(s["kind"] == "verdict" for s in steps)
+        released = max((s["at"] for s in releases), default="")
+        due = ""
+        if released:
+            named = [s["verdict_due"] for s in releases if s.get("verdict_due")]
+            # A named day runs to its end; otherwise the verdict is due a day after the release.
+            due = (fmt_time(parse_time(max(named) + "T00:00:00Z") + timedelta(days=1)) if named
+                   else fmt_time(parse_time(released) + VERDICT_GRACE))
         runs[change] = {
             "branch": scopes[0].get("branch", "") if scopes else "",
             "scoped": scopes[0]["at"] if scopes else "",
             "claims": sorted({c for s in scopes for c in s.get("claims", [])}),
-            "released": max(releases) if releases else "",
+            "released": released,
+            "verdict_due": due,
             "closed": closed,
             "open": bool(scopes) and not closed,
         }
@@ -3005,6 +3036,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="a related identifier: a finding, a failed check run, a pull request or a version; repeat for more")
     p_step.add_argument("--at", default="", help="ISO 8601 time; default now")
 
+    p_step.add_argument("--verdict-due", default="", metavar="YYYY-MM-DD",
+                        help="at release, the day the signal can be read, when that is later than the next day")
+
+    commands.add_parser("verdicts",
+                        help="list the runs released with no verdict; exits 1 when one is overdue")
+
     p_move = commands.add_parser("move-store",
                                  help="copy a store kept on the default branch to a branch of its own")
     p_move.add_argument("--to", default=DEFAULT_STORE_BRANCH, help="the branch to keep it on (default: measures)")
@@ -3057,6 +3094,16 @@ def main(argv: list[str] | None = None) -> int:
                 return json.dumps(summary, indent=2)
             return f"Read from {where}.\n" + "\n".join(lines)
         return with_store(args, root, run, writes=False, message="")
+
+    if args.command == "verdicts":
+        late = []
+
+        def waiting(store: Store) -> str:
+            lines, overdue = verdicts_report(store.path, now_utc())
+            late.append(overdue)
+            return "\n".join(lines)
+        code = with_store(args, root, waiting, writes=False, message="")
+        return 1 if code == 0 and any(late) else code
 
     if args.command == "validate":
         outcome = {"errors": []}
@@ -3196,14 +3243,21 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("identifiers are claimed at scope, before any other work")
         if args.sha and not re.fullmatch(r"[0-9a-f]{7,40}", args.sha):
             parser.error(f"{args.sha!r} is not a commit")
+        if args.verdict_due:
+            if args.step != "release":
+                parser.error("--verdict-due is named at release, the step after which the verdict is read")
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.verdict_due):
+                parser.error(f"--verdict-due {args.verdict_due!r} is not a day, YYYY-MM-DD")
         at = parse_time(args.at) if args.at else recorded
+        if args.verdict_due and args.verdict_due < fmt_time(at)[:10]:
+            parser.error(f"--verdict-due {args.verdict_due} is before the release")
         if at - recorded > BACKFILL_GRACE:
             parser.error(f"--at {args.at} is in the future: record a step when it ends")
         if recorded - at > BACKFILL_GRACE and not args.reason:
             parser.error(f"--at {args.at} is more than five minutes ago, so the step is a backfill: "
                          "say why with --reason, a short reference such as missed-at-merge")
         event = step_event(args.change, args.step, at, args.sha, args.link, branch=branch,
-                           claims=args.claim, recorded=recorded, reason=args.reason)
+                           claims=args.claim, recorded=recorded, reason=args.reason, verdict_due=args.verdict_due)
 
         def record_step(store: Store) -> str:
             if args.step == "scope":
@@ -3211,7 +3265,12 @@ def main(argv: list[str] | None = None) -> int:
                 if refusal:
                     raise Refused(refusal)
             record(store.path, event)
-            return f"Recorded {args.step} of change {args.change}" + (" (backfilled)." if event.get("backfilled") else ".")
+            done = f"Recorded {args.step} of change {args.change}" + (" (backfilled)." if event.get("backfilled") else ".")
+            if args.step == "release":
+                due = run_states(live_events(load_events(store.path)))[args.change]["verdict_due"]
+                done += (f" The run is not over: read its signal and record its verdict by {due}"
+                         " (measures.py verdicts lists every run still waiting).")
+            return done
         return with_store(args, root, record_step,
                           writes=True, message=f"measures: record {args.step} of change {args.change}")
 
