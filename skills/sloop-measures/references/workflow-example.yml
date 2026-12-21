@@ -33,20 +33,46 @@
 # that one finishes; or leave it to the next push or the night's run.
 #
 # The workflow is hardened, so it passes a repository's own rules for
-# workflows unchanged. It starts read-only and the one job is given what it
-# needs. Both actions are pinned to a commit, with the version beside it for
+# workflows unchanged. It starts read-only and each job is given what it
+# needs. Every action is pinned to a commit, with the version beside it for
 # the update bot to move. The checkout leaves no token on disk: the script
-# hands the job's token to git for each fetch and push and stores it nowhere.
-# No value is written into a shell script.
+# hands the job's token to git for each fetch and push, in the command's
+# environment, and stores it nowhere. No value is written into a shell script.
 #
-# Secrets (Settings, Secrets and variables, Actions): JIRA_BASE_URL, JIRA_EMAIL,
-# JIRA_API_TOKEN for a read-only service account, only if work items come from Jira;
-# CONFLUENCE_* only if the page is published. The job's own GITHUB_TOKEN reads the
-# check results, the published releases, the pull requests where each is the work
-# item, and the issues where stories are kept in GitHub Issues, with the checks,
-# statuses, pull-requests and issues permissions below. Secrets are not given to workflows
-# run from forks, which is correct:
-# never switch this to pull_request_target.
+# No stored secret is within reach of a branch. On GitHub a push to any
+# branch runs that branch's copy of this file and of the script, so whatever
+# the job is handed, the author of the branch can read. There are therefore
+# two jobs. `sloop-measures-branch` runs for everything that is not the
+# default branch (a branch push, a release's tag, a manual run from a
+# branch); it is handed no stored secret, reads what the run's own
+# GITHUB_TOKEN reaches, and keeps the work tracker's last state
+# (`collect --no-secrets`). `sloop-measures` runs only on the default branch
+# (a push there, the night's run, a workflow it follows), and it alone is
+# handed the tracker's credentials, from the `sloop-measures` environment.
+#
+# The `if:` lines below save a wasted run; they are not the control, because
+# a branch can edit them. The control is in the repository's settings, and
+# the secrets are safe only with both parts in place:
+#
+#   1. Keep JIRA_* and CONFLUENCE_* as secrets of the ENVIRONMENT
+#      `sloop-measures` (Settings, Environments), never as repository or
+#      organisation secrets. A repository secret is given to any workflow on
+#      any branch.
+#   2. Restrict that environment to the default branch (Deployment branches
+#      and tags: Selected, with the default branch alone). GitHub then refuses
+#      the environment, and its secrets, to a run from any other branch or tag,
+#      whatever that branch's workflow says.
+#
+# references/setup.md, "Secrets", gives the two commands that do this. Use a
+# read-only service account for the token. Secrets are not given to workflows
+# run from forks, which is correct: never switch this to pull_request_target.
+# Where the default branch is not `main`, name it in both `if:` lines (the
+# installer does).
+#
+# The run's own GITHUB_TOKEN reads the check results, the published releases,
+# the pull requests where each is the work item, and the issues where stories
+# are kept in GitHub Issues, with the checks, statuses, pull-requests and
+# issues permissions below.
 
 name: measures
 
@@ -76,19 +102,28 @@ env:
   MEASURES_SCRIPT: .claude/skills/sloop-measures/scripts/measures.py
 
 jobs:
-  # The job is a check on the commit too. Under this name the measures leave it
-  # out of the checks a release must pass, so a late verdict never holds a
-  # release back.
+  # The default branch's job, and the only one handed a stored secret. It is a
+  # check on the commit too. Under this name the measures leave it out of the
+  # checks a release must pass, so a late verdict never holds a release back.
   sloop-measures:
+    if: github.ref == 'refs/heads/main'
+    # The tracker's credentials are this environment's secrets, and the
+    # environment admits the default branch alone. No deployment is recorded
+    # for it. A GitHub Enterprise Server too old to know `deployment` takes
+    # `environment: sloop-measures` instead.
+    environment:
+      name: sloop-measures
+      deployment: false
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write # the store's branch is pushed
-      checks: read
-      statuses: read
-      pull-requests: read
-      issues: read
+      checks: read # the checks a release had passed
+      statuses: read # the same, where a check reports as a status
+      pull-requests: read # the ledger, and pull requests as work items
+      issues: read # stories kept in GitHub Issues
     env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read by the script, never written to disk
+      GITHUB_TOKEN: ${{ github.token }} # read by the script, never written to disk
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,6 +159,7 @@ jobs:
         run: python3 "$MEASURES_SCRIPT" verdicts | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Uncomment to publish the generated Confluence page after each collection.
+      # It belongs in this job alone: its credentials are environment secrets too.
       # - name: Publish to Confluence
       #   env:
       #     CONFLUENCE_BASE_URL: ${{ secrets.CONFLUENCE_BASE_URL }}
@@ -131,10 +167,55 @@ jobs:
       #     CONFLUENCE_API_TOKEN: ${{ secrets.CONFLUENCE_API_TOKEN }}
       #   run: python3 "$MEASURES_SCRIPT" publish
 
+  # Everything else: a push to a branch, a release's tag, a manual run from a
+  # branch. This job runs whatever copy of the workflow and the script the
+  # branch holds, so it is handed no stored secret, and none may be added here.
+  sloop-measures-branch:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # the store's branch is pushed
+      checks: read # the checks a release had passed
+      statuses: read # the same, where a check reports as a status
+      pull-requests: read # the ledger, and pull requests as work items
+      issues: read # stories kept in GitHub Issues
+    env:
+      GITHUB_TOKEN: ${{ github.token }} # read by the script, never written to disk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the measures read the whole history
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Collect what the run's own token reaches
+        run: python3 "$MEASURES_SCRIPT" collect --no-secrets
+
+      - name: Report
+        run: python3 "$MEASURES_SCRIPT" status >> "$GITHUB_STEP_SUMMARY"
+
+      # The dashboard, one self-contained page drawn from the shared measures
+      # (references/dashboard.md), written into the store as
+      # measures/dashboard.html beside measures.json. Open it from the store
+      # branch, or publish that file wherever the team reads pages.
+      - name: Write the dashboard into the store
+        run: python3 "$MEASURES_SCRIPT" dashboard --store
+
+      # Last, so the readings and the page are saved first: the job fails
+      # while any released run has an overdue verdict, which a passing job
+      # would otherwise hide.
+      - name: Every released run reaches its verdict
+        shell: bash  # with pipefail, so tee does not hide the exit code
+        run: python3 "$MEASURES_SCRIPT" verdicts | tee -a "$GITHUB_STEP_SUMMARY"
+
 # Where deployments are recorded as they happen (deployments.source "recorded"),
 # add this step to the end of the production deployment job, in the same
 # concurrency group, with contents: write, fetch-depth: 0 and GITHUB_TOKEN in
-# the step's env:
+# the step's env. These steps need no stored secret:
 #
 #   - name: Record the deployment
 #     run: >

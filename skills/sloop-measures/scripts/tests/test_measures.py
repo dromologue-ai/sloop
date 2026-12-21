@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -386,6 +387,95 @@ class FromGit(unittest.TestCase):
         self.assertEqual((source["status"], source["cursor"]), ("auth_failed", "2026-12-10T00:00:00Z"))
         ct = reading(result["document"]["readings"], "cycle-time", "rolling-30d")
         self.assertEqual((ct["status"], ct["value"]), ("source_failed", None))
+
+
+class Security(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Repo(Path(self.tmp.name))
+        os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T00:00:00Z"
+        self.addCleanup(os.environ.pop, "SLOOP_MEASURES_NOW", None)
+
+    def test_a_branch_collects_without_the_trackers_secret_and_keeps_its_state(self):
+        # SPEC: AC-SEC-01
+        r = self.repo
+        r.commit("PAY-1 change", "2026-12-01T10:00:00Z")
+        r.tag("v1", "2026-12-01T12:00:00Z")
+        r.config(work_items={"source": "jira", "project_keys": ["PAY"]})
+        state = {"id": "work_items", "adapter": "jira-cloud", "status": "ok",
+                 "last_sync": "2026-12-10T00:00:00Z", "cursor": "2026-12-10T00:00:00Z"}
+        (r.path / "measures" / "measures.json").write_text(json.dumps({"sources": [state]}), encoding="utf-8")
+
+        def asked(method, path, body):
+            raise AssertionError("the tracker was asked")
+        result = m.collect(r.path, http=asked, no_secrets=True)
+        self.assertEqual(next(s for s in result["document"]["sources"] if s["id"] == "work_items"), state)
+
+    def test_a_credential_goes_only_to_an_https_address_and_never_follows_a_redirect(self):
+        # SPEC: AC-SEC-02
+        for address in ("http://jira.example.com", "ftp://jira.example.com", "jira.example.com",
+                        "https://user:pass@jira.example.com", "https://jira.example.com/?next=x", "https://"):
+            with self.assertRaises(m.SourceError, msg=address):
+                m.http_client(address, "Basic x")
+        m.http_client("https://jira.example.com/", "Basic x")
+        import http.server
+        import threading
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Authorization")))
+                if self.path == "/go":
+                    self.send_response(302)
+                    self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/elsewhere")
+                    self.end_headers()
+                else:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"{}")
+
+            def log_message(self, *args):
+                pass
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        call = m.http_client(f"http://127.0.0.1:{server.server_port}", "Basic s3cret")
+        self.assertEqual(call("GET", "/fine", None), {})
+        with self.assertRaises(m.SourceError) as refused:
+            call("GET", "/go", None)
+        self.assertIn("redirected", refused.exception.detail)
+        self.assertEqual([path for path, _ in seen], ["/fine", "/go"])  # the credential went no further
+
+    def test_a_token_handed_to_a_branch_is_put_down_unused(self):
+        # SPEC: AC-SEC-04
+        import contextlib
+        import io
+        from unittest import mock
+        store = mock.Mock(local=False, default="main")
+        handed = {"GITHUB_ACTIONS": "true", "JIRA_API_TOKEN": "jira-s3cret", "JIRA_EMAIL": "a@example.com"}
+        with mock.patch.dict(os.environ, {**handed, "GITHUB_REF": "refs/heads/main"}):
+            self.assertFalse(m.secrets_out_of_place(store))
+            self.assertEqual(os.environ["JIRA_API_TOKEN"], "jira-s3cret")
+        with mock.patch.dict(os.environ, {**handed, "GITHUB_REF": "refs/heads/feature"}):
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                self.assertTrue(m.secrets_out_of_place(store))
+            self.assertNotIn("JIRA_API_TOKEN", os.environ)
+            self.assertNotIn("JIRA_EMAIL", os.environ)
+            self.assertIn("::warning", said.getvalue())
+            self.assertNotIn("jira-s3cret", said.getvalue())
+        with mock.patch.dict(os.environ, {"JIRA_API_TOKEN": "jira-s3cret", "GITHUB_REF": "refs/heads/feature"}):
+            os.environ.pop("GITHUB_ACTIONS", None)
+            self.assertFalse(m.secrets_out_of_place(store))  # a person's own machine is left alone
+
+    def test_both_jobs_are_the_measures_own_checks(self):
+        # SPEC: AC-SEC-05
+        example = (Path(m.__file__).resolve().parent.parent / "references" / "workflow-example.yml").read_text()
+        jobs = set(re.findall(r"^  ([\w-]+):\n    if: ", example, re.M))
+        self.assertEqual(jobs, {"sloop-measures", "sloop-measures-branch"})
+        self.assertEqual(m.OWN_CHECKS, jobs)
 
 
 class Handovers(unittest.TestCase):
@@ -1646,27 +1736,39 @@ class RunRecord(StoreCase):
         # SPEC: AC-STORE-09
         # Found in the lab: a hardened checkout leaves no token on disk, so the job could not push the store.
         from unittest import mock
-        self.assertEqual(m.git_credentials(), [])  # on a person's machine git is left as it is
-        pipeline = {"GITHUB_ACTIONS": "true", "GITHUB_TOKEN": "s3cret-token"}
+        self.assertEqual(m.git_credentials(), {})  # on a person's machine git is left as it is
+        pipeline = {"GITHUB_ACTIONS": "true", "GITHUB_TOKEN": "s3cret-token", "JIRA_API_TOKEN": "jira-s3cret"}
+        key = "http.https://github.com/.extraheader"
         with mock.patch.dict(os.environ, pipeline):
             header = m.git_credentials()
-            self.assertEqual(header[:2], ["-c", "http.https://github.com/.extraheader="])  # an older one is cleared
-            self.assertTrue(header[3].startswith("http.https://github.com/.extraheader=AUTHORIZATION: basic "))
-            self.assertNotIn("s3cret-token", " ".join(header))
+            n = int(os.environ.get("GIT_CONFIG_COUNT", "0") or 0)  # configuration already held there is kept
+            self.assertEqual(header["GIT_CONFIG_COUNT"], str(n + 2))
+            self.assertEqual((header[f"GIT_CONFIG_KEY_{n}"], header[f"GIT_CONFIG_VALUE_{n}"]), (key, ""))  # an older one is cleared
+            self.assertEqual(header[f"GIT_CONFIG_KEY_{n + 1}"], key)
+            secret = header[f"GIT_CONFIG_VALUE_{n + 1}"]
+            self.assertTrue(secret.startswith("AUTHORIZATION: basic "))
+            self.assertNotIn("s3cret-token", " ".join(header.values()))
+            with mock.patch.dict(os.environ, {"GITHUB_SERVER_URL": "http://git.example"}):
+                self.assertEqual(m.git_credentials(), {})  # never over a connection that is not encrypted
             calls = []
             real = subprocess.run
 
             def watched(command, *args, **kwargs):
-                calls.append(command)
+                calls.append((command, kwargs.get("env")))
                 return real(command, *args, **kwargs)
             with mock.patch.object(m.subprocess, "run", watched):
                 output = self.cli(self.alice.path, "collect")
         self.assertIn("Pushed to origin/", output)
-        remote = [c for c in calls if c[0] == "git" and {"fetch", "push", "ls-remote"} & set(c)]
+        started = [(c, env) for c, env in calls if c[0] == "git"]
+        remote = [c for c, _ in started if {"fetch", "push", "ls-remote"} & set(c)]
         self.assertTrue(any("push" in c for c in remote) and any("fetch" in c for c in remote))
-        for command in calls:
-            if command[0] == "git":
-                self.assertEqual(header[3] in command, command in remote, command)
+        for command, env in started:
+            # SPEC: AC-SEC-03
+            self.assertNotIn("extraheader", " ".join(command))  # nothing of the token on a command line
+            self.assertNotIn(secret, command)
+            self.assertIsNotNone(env, command)
+            self.assertEqual(secret in env.values(), command in remote, command)
+            self.assertFalse({"JIRA_API_TOKEN", "GITHUB_TOKEN"} & set(env), command)
         config = run(self.alice.path, "git", "config", "--list") + (self.alice.path / ".git" / "config").read_text()
         self.assertNotIn("extraheader", config.lower())
 

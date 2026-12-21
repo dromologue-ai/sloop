@@ -204,9 +204,32 @@ FOLLOWS = (
 )
 
 
-def workflow_text(skill: Path, script: str, release_workflows: list[str] | None = None) -> str:
+TRUSTED = "github.ref == 'refs/heads/main'"
+UNTRUSTED = "github.ref != 'refs/heads/main'"
+ENVIRONMENT = "sloop-measures"
+
+
+def default_branch(root: Path) -> str:
+    """The branch the remote calls its default, which alone is handed secrets."""
+    head = quiet(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").strip()
+    name = head.split("/", 1)[1] if "/" in head else ""
+    if not name:
+        match = re.search(r"ref: refs/heads/(\S+)\s+HEAD", quiet(root, "ls-remote", "--symref", "origin", "HEAD"))
+        name = match.group(1) if match else ""
+    # A name is written into the workflow only where it is plainly a branch name.
+    return name if re.fullmatch(r"[\w][\w./-]*", name) else "main"
+
+
+def workflow_text(skill: Path, script: str, release_workflows: list[str] | None = None,
+                  branch: str = "main") -> str:
     text = (skill / "references" / "workflow-example.yml").read_text(encoding="utf-8")
     text = re.sub(r"MEASURES_SCRIPT: \S+", f"MEASURES_SCRIPT: {script}", text, count=1)
+    # The job handed the secrets runs on the default branch alone, and the other
+    # job everywhere else: both lines must be there, or a secret is left exposed.
+    if text.count(f"    if: {TRUSTED}\n") != 1 or text.count(f"    if: {UNTRUSTED}\n") != 1:
+        raise SystemExit("The job's example no longer holds the lines that keep secrets to the default branch.")
+    text = text.replace(f"    if: {TRUSTED}\n", f"    if: {TRUSTED.replace('main', branch)}\n")
+    text = text.replace(f"    if: {UNTRUSTED}\n", f"    if: {UNTRUSTED.replace('main', branch)}\n")
     if release_workflows:
         # A release published by a workflow with its own token starts no run of the
         # measures job, so the job is told to follow the workflows that publish.
@@ -453,8 +476,9 @@ def install(args: argparse.Namespace) -> list[str]:
             done.append(f"  {WORKFLOW} already exists and was left as it is (use --force to replace it).")
         else:
             workflow.parent.mkdir(parents=True, exist_ok=True)
-            workflow.write_text(workflow_text(target, script_rel, args.release_workflow), encoding="utf-8")
-            done.append(f"  Wrote {WORKFLOW}.")
+            branch = default_branch(root)
+            workflow.write_text(workflow_text(target, script_rel, args.release_workflow, branch), encoding="utf-8")
+            done.append(f"  Wrote {WORKFLOW}: only the job on {branch} is handed a stored secret.")
 
     first = measures(root, script, "--local", "collect", "--dry-run")
     done.append("The first readings, over 90 days, saved nowhere:")
@@ -467,7 +491,18 @@ def install(args: argparse.Namespace) -> list[str]:
         + ("on the default branch." if args.store_on_default_branch else "on the measures branch."),
     ]
     if tracker == "jira":
-        done.append("  Add JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN as repository secrets for a read-only account.")
+        branch = default_branch(root)
+        done += [
+            f"  Keep the Jira credentials where no branch can read them. Create the environment {ENVIRONMENT},",
+            f"  restricted to {branch}, then add JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN (a read-only service",
+            "  account) as secrets of that environment, never as repository or organisation secrets:",
+            f"    gh api -X PUT repos/{{owner}}/{{repo}}/environments/{ENVIRONMENT} --input - <<< "
+            '\'{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}\'',
+            f"    gh api -X POST repos/{{owner}}/{{repo}}/environments/{ENVIRONMENT}/deployment-branch-policies "
+            f"-f name={branch} -f type=branch",
+            f"    gh secret set JIRA_API_TOKEN --env {ENVIRONMENT}   (and JIRA_BASE_URL, JIRA_EMAIL)",
+            "  A repository secret is given to any workflow on any branch, so anyone who can push a branch can read it.",
+        ]
     if tracker in ("github", "pull_requests") and ci != "github":
         done.append("  Give the nightly collection a GITHUB_TOKEN that can read the repository's issues.")
     return done

@@ -136,13 +136,36 @@ class Install(unittest.TestCase):
         self.assertIn("\npermissions:\n  contents: read\n", live)  # it starts read-only
         self.assertIn("    permissions:\n      contents: write", live)  # and only the job may write
         uses = re.findall(r"- uses: (\S+)", live)
-        self.assertEqual(len(uses), 2)
+        self.assertEqual(len(uses), 4)
         for action in uses:
             self.assertRegex(action, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
         self.assertIn("persist-credentials: false", live)
         for script in re.findall(r"^\s+run: (.*)$", live, re.M):
             self.assertNotIn("${{", script)
         self.assertNotIn("pull_request_target", live)
+
+    def test_no_stored_secret_is_within_reach_of_a_branch(self):
+        # SPEC: AC-INST-19
+        # A third party's scan found it: the job ran on any branch push with the Jira token in its environment.
+        run(self.repo.path, "git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        code, output = cli("--target", str(self.repo.path), "--source", str(SOURCE), "--work-items", "jira", "--jira-project", "PAY")
+        self.assertEqual(code, 0, output)
+        workflow = (self.repo.path / ".github" / "workflows" / "measures.yml").read_text()
+        live = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
+        jobs = dict(re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)+)", live.split("\njobs:\n")[1] + "\n", re.M))
+        self.assertEqual(set(jobs), {"sloop-measures", "sloop-measures-branch"})
+        trusted, branch = jobs["sloop-measures"], jobs["sloop-measures-branch"]
+        self.assertIn("    if: github.ref == 'refs/heads/trunk'\n", trusted)
+        self.assertIn("    environment:\n      name: sloop-measures\n", trusted)
+        self.assertIn("secrets.JIRA_API_TOKEN", trusted)
+        self.assertIn("    if: github.ref != 'refs/heads/trunk'\n", branch)
+        self.assertNotIn("secrets.", branch)
+        self.assertNotIn("environment:", branch)
+        self.assertIn("collect --no-secrets", branch)
+        self.assertNotIn("secrets.", live.split("\njobs:\n")[0])  # nothing is handed to the whole workflow
+        self.assertNotIn("secrets.GITHUB_TOKEN", live)
+        self.assertIn("environments/sloop-measures/deployment-branch-policies -f name=trunk", output)
+        self.assertIn("never as repository or organisation secrets", output)
 
     def test_the_job_follows_a_workflow_that_publishes_with_its_own_token(self):
         # SPEC: AC-INST-18

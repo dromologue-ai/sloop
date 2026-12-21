@@ -18,7 +18,7 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.18.0"
+  version: "2.19.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"
@@ -157,6 +157,14 @@ back, retrying from the newer copy when somebody else got there first. Nobody
 keeps a private set of measures that disagrees with everybody else's. How it
 works, and what to do where the branch is protected, is in
 [`references/setup.md`](references/setup.md).
+
+**No stored secret within reach of a branch.** A push to any branch runs that
+branch's copy of the job and of the script, so a tracker's credential is
+handed only to the job on the default branch, from an environment restricted
+to that branch, and never kept as a repository secret. Every other ref
+collects with `collect --no-secrets`. Never add a secret to the branch job,
+and never weaken this to make a run pass: setup.md, "Secrets", has the rule
+and the commands.
 
 **Where things are kept.** `measures/config.json` holds which sources the
 repository uses. The definitions are in
