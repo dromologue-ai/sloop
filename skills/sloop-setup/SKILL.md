@@ -11,7 +11,7 @@ description: >
   or integrate the S Loop, or to add it to a repository or an agent.
 license: CC-BY-4.0
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"
@@ -74,7 +74,7 @@ python3 skills/sloop-setup/scripts/setup.py --target path/to/repo --confirmer "P
    Read first: [Where each agent reads skills](https://github.com/dromologue-ai/sloop/blob/main/README.md#deploying-the-skills-in-your-ai-tool).
 2. **Where is the code hosted, and what is the default branch?** Read from the remote; confirm it. `--host`, `--default-branch`.
    Read first: [The files the loop keeps, and where](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-method/references/files.md).
-3. **Who may merge to the default branch, and which checks must pass first?** S Loop requires a review by somebody who did not build the change, and a release only after the enforced checks pass. The answer is written down so every run reads the same rule. `--merger`, `--required-check` (repeat).
+3. **Who may merge to the default branch, and which checks must pass first?** S Loop requires a review by somebody who did not build the change, and a release only after the enforced checks pass. The answer is written down so every run reads the same rule. Give each check by the name the commit shows, which on GitHub is the job's name and not the workflow's; the measures then count only those, so an advisory check that fails does not hold a release back. `--merger`, `--required-check` (repeat).
    Read first: [Review by somebody who did not build it](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/practices/S-ship-09.md); [The enforced layer runs before release](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/practices/S-ship-02.md).
 4. **Which CI system runs the checks, and which of its checks encode the team's obligations?** The checks named here are the ones the obligations measure reads. `--ci`, `--obligation-check` (repeat).
    Read first: [Obligation checks run from the first commit](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/practices/S-scaffold-06.md); [Obligations discharged](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/measures/obligations-discharged.md).
@@ -185,6 +185,16 @@ page for everyone and for each team is kept and how to open it now, passes the
 teams and their marker to the measures installer, and with `--personal-page`
 also says how a person draws a page of their own pull requests and asks the
 installer to keep authors; `sloop.json` records which pages were chosen.
+
+**AC-SETUP-11.** The measures installer's command carries every answer that
+bears on it: the skills folder, the tracker where one was named, each required
+check as a check that must pass, the CI system, the teams and their marker,
+and no ledger where the host is not GitHub.
+
+**AC-SETUP-12.** Where the team builds with Claude Code and another agent,
+setup copies the skills, superpowers included, into `.claude/skills` and
+`.agents/skills`, and `sloop.json` lists both as `skills_dirs`; with
+`--skills-dir`, only that folder is used.
 
 ## References
 

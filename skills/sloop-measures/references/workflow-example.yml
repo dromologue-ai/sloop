@@ -24,6 +24,16 @@
 # read once it has merged: a workflow run for a pull request from a fork has a
 # read-only token and could not write to the store.
 #
+# Two things stop a run and are caught by the next one, so nothing is lost. A
+# commit whose message holds "[skip ci]" starts no workflow, this one included.
+# A release published by another workflow with its GITHUB_TOKEN starts none
+# either: GitHub does not let that token set off further runs. Where the
+# release pipeline publishes that way, add `python3 "$MEASURES_SCRIPT" collect`
+# as its last step, in this job's concurrency group, or leave it to the next
+# push or the night's run.
+#
+# Where the repository pins actions by commit, pin the two below the same way.
+#
 # Secrets (Settings, Secrets and variables, Actions): JIRA_BASE_URL, JIRA_EMAIL,
 # JIRA_API_TOKEN for a read-only service account, only if work items come from Jira;
 # CONFLUENCE_* only if the page is published. The job's own GITHUB_TOKEN reads the
@@ -60,14 +70,17 @@ env:
   MEASURES_SCRIPT: .claude/skills/sloop-measures/scripts/measures.py
 
 jobs:
-  collect:
+  # The job is a check on the commit too. Under this name the measures leave it
+  # out of the checks a release must pass, so a late verdict never holds a
+  # release back.
+  sloop-measures:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the measures read the whole history
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 

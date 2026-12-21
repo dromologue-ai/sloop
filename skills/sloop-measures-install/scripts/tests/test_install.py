@@ -85,6 +85,46 @@ class Install(unittest.TestCase):
         self.assertIn("MEASURES_SCRIPT: .agents/skills/sloop-measures/scripts/measures.py", workflow)
         self.assertIn("7 deployments found.", output)
 
+    def test_run_from_the_installed_copy_it_keeps_the_skill_it_stands_beside(self):
+        # SPEC: AC-INST-14
+        # Found in the lab: setup copies the skills and names this installer in the copy. Run from there, it
+        # removed the measures skill to make room for it and then had nothing to copy.
+        import shutil
+        skills = self.repo.path / ".claude" / "skills"
+        shutil.copytree(SOURCE, skills / "sloop-measures")
+        shutil.copytree(SOURCE.parent / "sloop-measures-install", skills / "sloop-measures-install")
+        result = subprocess.run(
+            [sys.executable, str(skills / "sloop-measures-install" / "scripts" / "install.py"),
+             "--target", str(self.repo.path)], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((skills / "sloop-measures" / "scripts" / "measures.py").exists())
+        self.assertTrue((self.repo.path / "measures" / "config.json").exists())
+
+    def test_the_loops_own_examples_are_not_read_as_the_teams_handovers(self):
+        # SPEC: AC-INST-15
+        for folder in (".claude/skills/sloop-ship/references", ".agents/skills/sloop-method/references"):
+            (self.repo.path / folder).mkdir(parents=True)
+            (self.repo.path / folder / "example.md").write_text("sloop-release: 1.2.0\n")
+        self.assertEqual(i.detect(self.repo.path)["handover_glob"], "")
+        (self.repo.path / "docs" / "handovers").mkdir(parents=True)
+        (self.repo.path / "docs" / "handovers" / "1.md").write_text("sloop-release: 1.2.0\n")
+        self.assertEqual(i.detect(self.repo.path)["handover_glob"], "docs/handovers/*.md")
+
+    def test_the_checks_a_release_must_pass_are_named(self):
+        # SPEC: AC-INST-16
+        # Found in the lab: an advisory scan that always failed held every release back, because every
+        # check on the commit counted.
+        code, output = cli("--target", str(self.repo.path), "--source", str(SOURCE), "--plan")
+        self.assertIn("counting every check on the released commit", output)
+        code, output = cli("--target", str(self.repo.path), "--source", str(SOURCE),
+                           "--check-name", "test", "--check-name", "specs")
+        self.assertEqual(code, 0, output)
+        self.assertIn("Check results: github, counting test, specs", output)
+        config = json.loads((self.repo.path / "measures" / "config.json").read_text())
+        self.assertEqual(config["checks"]["names"], ["test", "specs"])
+        workflow = (self.repo.path / ".github" / "workflows" / "measures.yml").read_text()
+        self.assertIn("\n  sloop-measures:\n", workflow)
+
     def test_reads_the_repository_before_asking(self):
         # SPEC: AC-INST-02
         found = i.detect(self.repo.path)

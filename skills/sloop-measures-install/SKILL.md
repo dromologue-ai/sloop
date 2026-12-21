@@ -11,7 +11,7 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.7.0"
+  version: "1.8.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"
@@ -207,6 +207,19 @@ be recorded by team, story and feature and how a pull request names its team;
 given `--team`, `--team-marker` and `--ledger-authors`, the configuration's
 ledger holds the teams as keys, the marker and that authors are kept. Off
 GitHub no ledger is set up, and asking for one is refused.
+
+**AC-INST-14.** Run from the copy the setup skill installed, beside the
+measures skill it would install, the installer keeps that skill and goes on to
+write the configuration and the job.
+
+**AC-INST-15.** The S Loop's own worked examples, in the agents' skill folders,
+are not read as the team's release handovers.
+
+**AC-INST-16.** The plan says that every check on a released commit counts
+unless the required ones are named; given `--check-name`, repeated, the
+configuration holds them as `checks.names`, and the job it writes is named
+`sloop-measures`, which the measures leave out of the checks a release must
+pass.
 
 ## References
 

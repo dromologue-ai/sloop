@@ -325,7 +325,9 @@ the deployed commit had a failed check. Set `checks.source` to `github` and the
 script reads the check runs and commit statuses for each deployed commit, up to
 200 a run, with the job's `GITHUB_TOKEN`; the repository is read from
 `GITHUB_REPOSITORY` or the `origin` remote, or set in `checks.repository`. List
-the required checks in `checks.names` (`init --check-name`, repeated) to ignore optional ones and the release jobs themselves. Elsewhere, record
+the required checks in `checks.names` (`init --check-name`, or the installer's `--check-name`, repeated) to ignore
+optional ones and the release jobs themselves; a name is the one the commit shows, which on GitHub is the
+job's name, not the workflow's. The measures job's own check, `sloop-measures`, is never counted unless named. Elsewhere, record
 the result as each deployment happens with `record-deployment --checks failed`,
 or put `"checks"` in the handover line.
 
@@ -433,6 +435,25 @@ are the work item keys in the pull request's title, body and branch, so a
 squash merge that keeps `PAY-12` in its title is enough. `--ledger-authors`
 keeps each author's login, which is what lets a person draw a page of their
 own pull requests; leave it off and no login is stored.
+
+A pull request with several team labels counts for each team it names. One
+that names a team missing from `--team` has no team, and the page says which
+name was not listed, so add the team or correct the label. A pull request
+merged into another pull request's branch is carried to release by that one,
+and a bot's pull request is counted apart. A label added after the merge is
+picked up by the next collection.
+
+Three things about GitHub are worth knowing before the first week. A commit
+whose message holds `[skip ci]` starts no workflow, the measures job included,
+and a squash merge keeps that text when the pull request has one commit. A
+release published by a workflow with its own `GITHUB_TOKEN` starts no further
+workflow, so the job's `release` trigger fires only for a release a person or
+an app token publishes: add `measures.py collect` as the last step of such a
+release pipeline, or leave it to the next push or the night's run. And every
+check on the released commit counts unless `checks.names` says which must
+pass, so an advisory scan that always fails holds every release back: name the
+required checks with `--check-name`, by the name the commit shows, which on
+GitHub is the job's name and not the workflow's.
 
 The job's own `GITHUB_TOKEN` reads the pull requests with the `pull-requests:
 read` permission the example job already asks for. Nothing is recorded by a

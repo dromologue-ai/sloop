@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 GENERATOR_VERSION = "0.13.0"
-SCHEMA_VERSION = "1.9.0"
+SCHEMA_VERSION = "1.10.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
     "https://raw.githubusercontent.com/dromologue-ai/sloop/main/"
@@ -1116,6 +1116,9 @@ CHECK_LOOKUPS_PER_RUN = 200
 FAILED_CONCLUSIONS = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
 
 
+OWN_CHECKS = {"sloop-measures"}
+
+
 class GitHubChecks:
     """Reads whether the commit each deployment shipped had a failed check.
 
@@ -1129,7 +1132,12 @@ class GitHubChecks:
         self.names = set(names)
 
     def wanted(self, name: str) -> bool:
-        return not self.names or name in self.names
+        # The measures job is a check on the commit too, and it fails on purpose while a
+        # verdict is overdue. It measures the release and is no part of it, so it is
+        # left out unless the team names it.
+        if not self.names:
+            return name not in OWN_CHECKS
+        return name in self.names
 
     def outcomes(self, sha: str) -> dict[str, str]:
         """Each check's outcome on the commit, by name: passed, failed or
@@ -1537,6 +1545,20 @@ def codeowner(rules: list[tuple[re.Pattern[str], str]], path: str) -> str:
     return owner
 
 
+QUOTED = re.compile(r"<details\b.*?</details>|```.*?```|<!--.*?-->", re.S | re.I)
+QUOTED_LINE = re.compile(r"^\s*>.*$", re.M)
+ADDRESS = re.compile(r"https?://\S+")
+REF_NAME = re.compile(r"[A-Za-z0-9._/:@+-]+")
+
+
+def own_words(body: str) -> str:
+    """A pull request's body with what it quotes taken out: folded sections,
+    code, comments, quoted lines and addresses. Release notes pasted into a
+    dependency update name other repositories' issues, which are not this
+    repository's stories."""
+    return ADDRESS.sub(" ", QUOTED_LINE.sub(" ", QUOTED.sub(" ", body or "")))
+
+
 class GitHubLedger:
     """Reads merged pull requests for the ledger. Each becomes one
     `pull_request.merged` event holding its number, when it was opened and
@@ -1579,26 +1601,42 @@ class GitHubLedger:
                 return slug(name[len(prefix):])
         return ""
 
-    def team(self, pull: dict[str, Any]) -> str:
+    def all_labelled(self, pull: dict[str, Any], prefix: str) -> list[str]:
+        found = []
+        for label in pull.get("labels") or []:
+            name = str(label.get("name", ""))
+            if prefix and name.lower().startswith(prefix.lower()) and slug(name[len(prefix):]):
+                found.append(slug(name[len(prefix):]))
+        return sorted(set(found))
+
+    def teams(self, pull: dict[str, Any]) -> tuple[list[str], list[str]]:
+        """The teams a pull request names, and the names it gives that are not
+        among the teams the configuration lists. A label can name several
+        teams, and so can CODEOWNERS, where the first is the owner of most of
+        the files changed."""
         how = self.settings["team"]
         names = {slug(n) for n in how.get("names") or []}
         marker = how["marked_by"]
-        found = ""
+        found: list[str] = []
         if marker == "label":
-            found = self.labelled(pull, how.get("label_prefix", "team:"))
+            found = self.all_labelled(pull, how.get("label_prefix", "team:"))
         elif marker in ("branch", "title"):
             text = str((pull.get("head") or {}).get("ref", "")) if marker == "branch" else str(pull.get("title", ""))
             match = TEAM_PREFIX.match(text)
-            found = slug(match.group(1)) if match else ""
+            found = [slug(match.group(1))] if match and slug(match.group(1)) else []
         elif marker == "codeowners" and self.rules:
             files = self.http("GET", f"/repos/{self.repository}/pulls/{pull['number']}/files?per_page=100", None)
             counts = collections.Counter(
                 owner for owner in (codeowner(self.rules, str(f.get("filename", "")))
                                     for f in (files if isinstance(files, list) else [])) if owner)
-            found = counts.most_common(1)[0][0] if counts else ""
-        if names and found not in names:
-            return ""
-        return found
+            found = [name for name, _ in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+        if not names:
+            return found, []
+        return [t for t in found if t in names], [t for t in found if t not in names]
+
+    def team(self, pull: dict[str, Any]) -> str:
+        found, _ = self.teams(pull)
+        return found[0] if found else ""
 
     def events(self, since: str | None) -> list[dict[str, Any]]:
         events = []
@@ -1606,8 +1644,12 @@ class GitHubLedger:
             if asked >= ISSUE_LOOKUPS_PER_RUN:
                 break
             number = pull["number"]
-            text = "\n".join(str(v or "") for v in (pull.get("title"), pull.get("body"),
-                                                    (pull.get("head") or {}).get("ref")))
+            head = str((pull.get("head") or {}).get("ref") or "")
+            base = pull.get("base") or {}
+            automated = str((pull.get("user") or {}).get("type", "")).lower() == "bot"
+            # A bot's body is release notes and changelogs, so only its title and branch are read.
+            text = "\n".join(str(v or "") for v in (pull.get("title"),
+                                                    "" if automated else own_words(str(pull.get("body") or "")), head))
             stories = sorted(self.read_keys(text) - {f"GH-{number}"})
             if self.pulls_are_items:
                 stories = [f"GH-{number}"]
@@ -1623,9 +1665,24 @@ class GitHubLedger:
             sha = str(pull.get("merge_commit_sha") or "")
             if re.fullmatch(r"[0-9a-f]{7,40}", sha):
                 event["sha"] = sha
-            team = self.team(pull)
-            if team:
-                event["team"] = team
+            teams, unlisted = self.teams(pull)
+            if teams:
+                event["team"] = teams[0]
+            if len(teams) > 1:
+                event["teams"] = teams
+            if unlisted:
+                event["unlisted_teams"] = unlisted
+            if automated:
+                event["automated"] = True
+            # Where it merged, when that is not the default branch: a release branch, or
+            # another pull request's branch in a stack. The head is kept so that a pull
+            # request merged into this one's branch can be traced through it.
+            if REF_NAME.fullmatch(head):
+                event["head"] = head
+            default = str((base.get("repo") or {}).get("default_branch") or "")
+            into = str(base.get("ref") or "")
+            if default and into and into != default and REF_NAME.fullmatch(into):
+                event["base"] = into
             feature = self.labelled(pull, self.settings.get("feature_label_prefix", "feature:"))
             if feature:
                 event["feature"] = feature
@@ -1653,7 +1710,8 @@ def build_ledger(
     release's time. A pull request is carried by the release that shipped its
     merge commit. One that no release has shipped yet is awaiting release.
     """
-    pulls = []
+    pulls: list[dict[str, Any]] = []
+    heads: dict[str, list[dict[str, Any]]] = {}
     for event in sorted((e for e in events.values() if e["type"] == "pull_request.merged"),
                         key=lambda e: (e["at"], e["id"])):
         merged = parse_time(event["at"])
@@ -1669,17 +1727,51 @@ def build_ledger(
         }
         if event.get("author"):
             row["author"] = event["author"]
+        if len(event.get("teams") or []) > 1:
+            row["teams"] = list(event["teams"])
+        if event.get("unlisted_teams"):
+            row["unlisted_teams"] = list(event["unlisted_teams"])
+        if event.get("automated"):
+            row["automated"] = True
+        if event.get("base"):
+            row["into"] = event["base"]
         for stage in ("production", "version", "customer"):
             ref = carried.get(stage, {}).get(event.get("sha", ""))
             at = released_at.get(stage, {}).get(ref or "")
             if ref and at:
                 row[stage] = {"ref": ref, "at": fmt_time(at)}
+        heads.setdefault(event.get("head", ""), []).append(row)
+        pulls.append(row)
+
+    # A pull request merged into another's branch ships when that one does. Where
+    # the outer one was squashed, the inner merge commit never reaches the default
+    # branch, so the inner one is carried by whatever carried the outer.
+    for _ in range(5):
+        changed = False
+        for row in pulls:
+            if "into" not in row:
+                continue
+            outer = [o for o in heads.get(row["into"], []) if o is not row and o["merged_at"] >= row["merged_at"]]
+            if not outer:
+                continue
+            row["via"] = outer[0]["number"]
+            for stage in ("production", "version", "customer"):
+                if stage not in row and stage in outer[0]:
+                    row[stage] = dict(outer[0][stage])
+                    changed = True
+        if not changed:
+            break
+    for row in pulls:
         if "production" in row:
+            merged = parse_time(row["merged_at"])
             shipped = parse_time(row["production"]["at"])
             row["hours_merge_to_production"] = round(max((shipped - merged).total_seconds(), 0) / 3600, 1)
             row["hours_start_to_production"] = round(
                 max((shipped - parse_time(row["started_at"])).total_seconds(), 0) / 3600, 1)
-        pulls.append(row)
+
+    def teams_of(row: dict[str, Any]) -> list[str]:
+        """Every team a pull request names; one that names several counts for each."""
+        return row.get("teams") or [row["team"]]
 
     releases = []
     for stage in ("production", "version", "customer"):
@@ -1693,16 +1785,16 @@ def build_ledger(
                 "stage": stage,
                 "at": rows[0][stage]["at"],
                 "pull_requests": sorted(r["number"] for r in rows),
-                "teams": sorted({r["team"] for r in rows if r["team"]}),
+                "teams": sorted({t for r in rows for t in teams_of(r) if t}),
                 "stories": sorted({k for r in rows for k in r["stories"]}),
                 "features": sorted({r["feature"] for r in rows if r["feature"]}),
             })
     releases.sort(key=lambda r: (r["at"], r["stage"], r["ref"]))
 
-    def summary(key: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    def summary(key: str, rows: list[dict[str, Any]], name: str = "") -> dict[str, Any]:
         done = [r for r in rows if "production" in r]
         return {
-            key: rows[0][key] if key != "story" else "",
+            key: name,
             "merged": len(rows),
             "released": len(done),
             "awaiting_release": len(rows) - len(done),
@@ -1713,8 +1805,9 @@ def build_ledger(
     def grouped(key: str) -> list[dict[str, Any]]:
         groups: dict[str, list[dict[str, Any]]] = {}
         for row in pulls:
-            groups.setdefault(row[key], []).append(row)
-        return [summary(key, rows) for _, rows in sorted(groups.items())]
+            for name in (teams_of(row) if key == "team" else [row[key]]):
+                groups.setdefault(name, []).append(row)
+        return [summary(key, rows, name) for name, rows in sorted(groups.items())]
 
     stories: dict[str, list[dict[str, Any]]] = {}
     for row in pulls:
@@ -1725,7 +1818,7 @@ def build_ledger(
         entry = summary("story", rows)
         entry["story"] = key
         entry["pull_requests"] = sorted(r["number"] for r in rows)
-        entry["teams"] = sorted({r["team"] for r in rows if r["team"]})
+        entry["teams"] = sorted({t for r in rows for t in teams_of(r) if t})
         entry["features"] = sorted({r["feature"] for r in rows if r["feature"]})
         story_rows.append(entry)
 
@@ -1735,10 +1828,16 @@ def build_ledger(
         "teams": grouped("team"),
         "features": [f for f in grouped("feature") if f["feature"]],
         "stories": story_rows,
+        # A bot's pull request has no team, story or feature to give, so it is counted
+        # apart and not as a hole in the ledger. One that names a team the
+        # configuration does not list is a hole with a known cause.
         "unassigned": {
-            "without_team": sum(1 for r in pulls if not r["team"]),
-            "without_story": sum(1 for r in pulls if not r["stories"]),
-            "without_feature": sum(1 for r in pulls if not r["feature"]),
+            "without_team": sum(1 for r in pulls if not r["team"] and not r.get("automated")),
+            "without_story": sum(1 for r in pulls if not r["stories"] and not r.get("automated")),
+            "without_feature": sum(1 for r in pulls if not r["feature"] and not r.get("automated")),
+            "automated": sum(1 for r in pulls if r.get("automated")),
+            "team_not_listed": sum(1 for r in pulls if r.get("unlisted_teams") and not r["team"]),
+            "unlisted_teams": sorted({t for r in pulls for t in r.get("unlisted_teams", [])}),
         },
     }
 

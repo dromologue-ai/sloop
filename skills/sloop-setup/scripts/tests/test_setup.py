@@ -165,16 +165,44 @@ class SetupTest(unittest.TestCase):
     def test_names_the_measures_installer_next_and_installs_the_ontology_skills_when_asked(self):
         repo = repository()
         _, out, _ = self.install(repo, "--ontology-skills", "--obligation-check", "policy")
-        self.assertIn(".agents/skills/sloop-measures-install/scripts/install.py --plan --obligation-check policy", out)
+        self.assertIn(".agents/skills/sloop-measures-install/scripts/install.py --plan --skills-dir .agents/skills "
+                      "--ci github --obligation-check policy", out)
         self.assertTrue((repo / ".agents" / "skills" / "create-an-ontology" / "SKILL.md").exists())
         _, out, _ = self.install(repo, "--no-measures", "--force")
         self.assertNotIn("install.py", out)
+
+    # SPEC: AC-SETUP-11
+    def test_the_installer_command_carries_every_answer_already_given(self):
+        # Found in the lab: the command named only the teams, so the tracker, the checks and the marker
+        # were asked for twice or lost between the two skills.
+        repo = repository()
+        _, out, _ = self.install(repo, "--tracker", "github", "--required-check", "test", "--required-check",
+                                 "lint and types", "--team", "viewer")
+        self.assertIn("install.py --plan --skills-dir .agents/skills --work-items github --check-name 'test' "
+                      "--check-name 'lint and types' --ci github --team viewer --team-marker label", out)
+        _, out, _ = self.install(repo, "--host", "gitlab", "--force")
+        self.assertIn("--ledger none", out)
+        self.assertNotIn("--work-items", out)  # no tracker named: the installer's own default stands
+
+    # SPEC: AC-SETUP-12
+    def test_a_team_with_two_agents_gets_the_skills_where_each_reads_them(self):
+        # Found in the lab: Claude Code and Codex were both named, and only .claude/skills was filled.
+        repo = repository(claude=True)
+        _, out, _ = self.install(repo, "--runtime", "claude-code", "--runtime", "codex")
+        for folder in (".claude", ".agents"):
+            self.assertTrue((repo / folder / "skills" / "sloop-method" / "SKILL.md").exists(), folder)
+            self.assertTrue((repo / folder / "skills" / "test-driven-development" / "SKILL.md").exists(), folder)
+        answers = json.loads((repo / "sloop.json").read_text())
+        self.assertEqual((answers["skills_dir"], answers["skills_dirs"]),
+                         (".claude/skills", [".claude/skills", ".agents/skills"]))
+        _, out, _ = self.install(repo, "--skills-dir", "tools/skills", "--force")
+        self.assertEqual(json.loads((repo / "sloop.json").read_text())["skills_dirs"], ["tools/skills"])
 
     # SPEC: AC-SETUP-10
     def test_offers_the_page_for_everyone_each_team_and_one_person(self):
         repo = repository()
         _, out, _ = self.install(repo, "--team", "payments", "--team-marker", "codeowners", "--personal-page")
-        self.assertIn("install.py --plan --team payments --team-marker codeowners --ledger-authors", out)
+        self.assertIn("--team payments --team-marker codeowners --ledger-authors", out)
         self.assertIn("measures/dashboard.html in the store, with one page for each team", out)
         self.assertIn("dashboard --author <your login> --out my-measures.html", out)
         self.assertEqual(json.loads((repo / "sloop.json").read_text())["page"], {"shared": True, "personal": True})
