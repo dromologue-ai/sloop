@@ -185,3 +185,14 @@
 {"at":"2026-12-20T21:33:37Z","id":"obligation:v2.16.0:scripts-3.13","links":["v2.16.0"],"ref":"scripts-3.13","source":"github","type":"obligation.discharged"}
 {"at":"2026-12-20T21:33:37Z","id":"version:v2.16.0","links":["GH-19"],"ref":"v2.16.0","sha":"fc647633303448f3da73a30617ba2612cef51302","source":"tags","type":"version.released"}
 {"at":"2026-12-20T21:33:50Z","id":"customer:v2.16.0","links":["GH-19"],"ref":"v2.16.0","sha":"fc647633303448f3da73a30617ba2612cef51302","source":"github","type":"customer.released"}
+{"at":"2026-12-21T10:37:49Z","id":"github:GH-20:started","links":[],"ref":"GH-20","source":"github","type":"work_item.started"}
+{"at":"2026-12-21T10:41:28Z","id":"checks:v2.17.0","kind":"passed","links":["v2.17.0"],"ref":"v2.17.0","source":"github","type":"deployment.checked"}
+{"at":"2026-12-21T10:41:28Z","id":"commit:d7456e34c192","links":["v2.17.0"],"ref":"d7456e34c192","source":"derived","type":"change.committed"}
+{"at":"2026-12-21T10:41:28Z","id":"commit:d7456e34c192@customer","kind":"customer","links":["v2.17.0"],"ref":"d7456e34c192","source":"derived","type":"change.committed"}
+{"at":"2026-12-21T10:41:28Z","id":"commit:d7456e34c192@version","kind":"version","links":["v2.17.0"],"ref":"d7456e34c192","source":"derived","type":"change.committed"}
+{"at":"2026-12-21T10:41:28Z","id":"deploy:v2.17.0","links":["GH-20"],"ref":"v2.17.0","source":"tags","type":"deployment.succeeded"}
+{"at":"2026-12-21T10:41:28Z","id":"github:GH-20:done","links":[],"ref":"GH-20","source":"github","type":"work_item.done"}
+{"at":"2026-12-21T10:41:28Z","id":"obligation:v2.17.0:ontology","links":["v2.17.0"],"ref":"ontology","source":"github","type":"obligation.discharged"}
+{"at":"2026-12-21T10:41:28Z","id":"obligation:v2.17.0:scripts-3.13","links":["v2.17.0"],"ref":"scripts-3.13","source":"github","type":"obligation.discharged"}
+{"at":"2026-12-21T10:41:28Z","id":"version:v2.17.0","links":["GH-20"],"ref":"v2.17.0","sha":"d7456e34c1925fe2e94c3b9585ba055431231d8f","source":"tags","type":"version.released"}
+{"at":"2026-12-21T10:41:42Z","id":"customer:v2.17.0","links":["GH-20"],"ref":"v2.17.0","sha":"d7456e34c1925fe2e94c3b9585ba055431231d8f","source":"github","type":"customer.released"}
