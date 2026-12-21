@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import collections
 import fnmatch
 import glob
 import html
@@ -49,8 +50,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.12.0"
-SCHEMA_VERSION = "1.8.0"
+GENERATOR_VERSION = "0.13.0"
+SCHEMA_VERSION = "1.9.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
     "https://raw.githubusercontent.com/dromologue-ai/sloop/main/"
@@ -62,6 +63,7 @@ MEASURES_DIR = "measures"
 CONFIG_FILE = "config.json"
 OUTPUT_FILE = "measures.json"
 DASHBOARD_FILE = "dashboard.html"
+TEAM_PAGES = "teams"
 EVENTS_DIR = "events"
 MONTHS_REPORTED = 12
 SPRINTS_REPORTED = 13
@@ -312,6 +314,20 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "confluence": {"page_id": ""},
     "store": {"branch": ""},
+    # The ledger: every merged pull request, read from the code host, with the
+    # team it came from, the stories it names and the feature it belongs to,
+    # reconciled with the release that carried it. Several teams share one
+    # repository, so a pull request says which team it is from by a label
+    # (label_prefix), the CODEOWNERS owner of most of its files, a branch
+    # prefix or a title prefix. names, when given, are the only teams counted.
+    # authors keeps each pull request's author, for a personal view.
+    "ledger": {
+        "source": "none",
+        "repository": "",
+        "team": {"marked_by": "label", "label_prefix": "team:", "names": []},
+        "feature_label_prefix": "feature:",
+        "authors": False,
+    },
 }
 
 # The commits the measures script writes itself. They are data, not changes,
@@ -1476,6 +1492,258 @@ class GitHubPullsAdapter(GitHubIssuesAdapter):
 
 
 # --------------------------------------------------------------------------
+# The ledger: every merged pull request, by team, story and feature, and the
+# release that carried it
+
+SLUG = re.compile(r"[^A-Za-z0-9._-]+")
+TEAM_PREFIX = re.compile(r"^\[?([A-Za-z0-9._-]+)\]?[:/]")
+
+
+def slug(text: str) -> str:
+    """A name as a key: lower case, with anything but letters, digits, dots,
+    underscores and hyphens turned into a hyphen."""
+    return SLUG.sub("-", str(text).strip().lower()).strip("-")
+
+
+def codeowners_rules(root: Path) -> list[tuple[re.Pattern[str], str]]:
+    """The CODEOWNERS file as (pattern, first owner) pairs, in file order."""
+    for name in ("CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"):
+        path = root / name
+        if path.is_file():
+            break
+    else:
+        return []
+    rules = []
+    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        parts = line.split("#", 1)[0].split()
+        if len(parts) < 2:
+            continue
+        pattern, owner = parts[0], parts[1].lstrip("@").split("/")[-1]
+        anchored = pattern.startswith("/") or "/" in pattern.rstrip("/")
+        body = re.escape(pattern.strip("/")).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+        if pattern == "*":
+            body = ".*"
+        expression = ("^" if anchored else "(^|.*/)") + body + ("(/.*)?$")
+        rules.append((re.compile(expression), slug(owner)))
+    return rules
+
+
+def codeowner(rules: list[tuple[re.Pattern[str], str]], path: str) -> str:
+    """The owner of a path: the last rule that matches it, as CODEOWNERS reads."""
+    owner = ""
+    for pattern, name in rules:
+        if pattern.match(path):
+            owner = name
+    return owner
+
+
+class GitHubLedger:
+    """Reads merged pull requests for the ledger. Each becomes one
+    `pull_request.merged` event holding its number, when it was opened and
+    merged, its merge commit, the team it came from, the stories it names and
+    the feature it belongs to. The team is read from the marker the team
+    chose: a label (`team:payments`), the CODEOWNERS owner of most of the
+    files it changed, a branch prefix (`payments/…`) or a title prefix
+    (`payments: …`). Titles and bodies are read for keys and never stored."""
+
+    def __init__(self, http: Http, config: dict[str, Any], repository: str, root: Path,
+                 read_keys: Callable[[str], set[str]]):
+        self.http = http
+        self.settings = config["ledger"]
+        self.lookback = int(config["work_items"]["lookback_days"])
+        self.pulls_are_items = config["work_items"].get("source") == "pull_requests"
+        self.repository = repository
+        self.read_keys = read_keys
+        self.rules = codeowners_rules(root) if self.settings["team"]["marked_by"] == "codeowners" else []
+
+    def merged(self, since: str | None) -> list[dict[str, Any]]:
+        moment = (parse_time(since) - timedelta(days=1)) if since else (now_utc() - timedelta(days=self.lookback))
+        found: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            items = self.http("GET", f"/repos/{self.repository}/pulls?state=closed&sort=updated"
+                                     f"&direction=desc&per_page=100&page={page}", None)
+            if not isinstance(items, list):
+                break
+            fresh = [p for p in items if p.get("updated_at") and parse_time(p["updated_at"]) >= moment]
+            found.extend(p for p in fresh if p.get("merged_at"))
+            if len(items) < 100 or len(fresh) < len(items):
+                break
+            page += 1
+        return found
+
+    def labelled(self, pull: dict[str, Any], prefix: str) -> str:
+        for label in pull.get("labels") or []:
+            name = str(label.get("name", ""))
+            if prefix and name.lower().startswith(prefix.lower()):
+                return slug(name[len(prefix):])
+        return ""
+
+    def team(self, pull: dict[str, Any]) -> str:
+        how = self.settings["team"]
+        names = {slug(n) for n in how.get("names") or []}
+        marker = how["marked_by"]
+        found = ""
+        if marker == "label":
+            found = self.labelled(pull, how.get("label_prefix", "team:"))
+        elif marker in ("branch", "title"):
+            text = str((pull.get("head") or {}).get("ref", "")) if marker == "branch" else str(pull.get("title", ""))
+            match = TEAM_PREFIX.match(text)
+            found = slug(match.group(1)) if match else ""
+        elif marker == "codeowners" and self.rules:
+            files = self.http("GET", f"/repos/{self.repository}/pulls/{pull['number']}/files?per_page=100", None)
+            counts = collections.Counter(
+                owner for owner in (codeowner(self.rules, str(f.get("filename", "")))
+                                    for f in (files if isinstance(files, list) else [])) if owner)
+            found = counts.most_common(1)[0][0] if counts else ""
+        if names and found not in names:
+            return ""
+        return found
+
+    def events(self, since: str | None) -> list[dict[str, Any]]:
+        events = []
+        for asked, pull in enumerate(self.merged(since)):
+            if asked >= ISSUE_LOOKUPS_PER_RUN:
+                break
+            number = pull["number"]
+            text = "\n".join(str(v or "") for v in (pull.get("title"), pull.get("body"),
+                                                    (pull.get("head") or {}).get("ref")))
+            stories = sorted(self.read_keys(text) - {f"GH-{number}"})
+            if self.pulls_are_items:
+                stories = [f"GH-{number}"]
+            event = {
+                "id": f"pull:{number}",
+                "type": "pull_request.merged",
+                "at": fmt_time(parse_time(pull["merged_at"])),
+                "source": "github",
+                "ref": f"PR-{number}",
+                "links": stories,
+                "started": fmt_time(parse_time(pull["created_at"])),
+            }
+            sha = str(pull.get("merge_commit_sha") or "")
+            if re.fullmatch(r"[0-9a-f]{7,40}", sha):
+                event["sha"] = sha
+            team = self.team(pull)
+            if team:
+                event["team"] = team
+            feature = self.labelled(pull, self.settings.get("feature_label_prefix", "feature:"))
+            if feature:
+                event["feature"] = feature
+            login = slug((pull.get("user") or {}).get("login", ""))
+            if self.settings.get("authors") and login:
+                event["author"] = login
+            events.append(event)
+        return events
+
+
+def median_hours(values: list[float]) -> float | None:
+    return round(percentile(sorted(values), 0.5), 1) if values else None
+
+
+def build_ledger(
+    events: dict[str, dict[str, Any]],
+    carried: dict[str, dict[str, str]],
+    released_at: dict[str, dict[str, datetime]],
+    horizon: datetime,
+) -> dict[str, Any]:
+    """Reconcile every merged pull request with the releases that carried it.
+
+    `carried` maps, for each stop point (production, version, customer), a
+    commit to the first release that shipped it; `released_at` gives each
+    release's time. A pull request is carried by the release that shipped its
+    merge commit. One that no release has shipped yet is awaiting release.
+    """
+    pulls = []
+    for event in sorted((e for e in events.values() if e["type"] == "pull_request.merged"),
+                        key=lambda e: (e["at"], e["id"])):
+        merged = parse_time(event["at"])
+        if merged < horizon:
+            continue
+        row: dict[str, Any] = {
+            "number": int(event["ref"].split("-")[-1]),
+            "merged_at": event["at"],
+            "started_at": event.get("started", event["at"]),
+            "team": event.get("team", ""),
+            "stories": event.get("links", []),
+            "feature": event.get("feature", ""),
+        }
+        if event.get("author"):
+            row["author"] = event["author"]
+        for stage in ("production", "version", "customer"):
+            ref = carried.get(stage, {}).get(event.get("sha", ""))
+            at = released_at.get(stage, {}).get(ref or "")
+            if ref and at:
+                row[stage] = {"ref": ref, "at": fmt_time(at)}
+        if "production" in row:
+            shipped = parse_time(row["production"]["at"])
+            row["hours_merge_to_production"] = round(max((shipped - merged).total_seconds(), 0) / 3600, 1)
+            row["hours_start_to_production"] = round(
+                max((shipped - parse_time(row["started_at"])).total_seconds(), 0) / 3600, 1)
+        pulls.append(row)
+
+    releases = []
+    for stage in ("production", "version", "customer"):
+        bundles: dict[str, list[dict[str, Any]]] = {}
+        for row in pulls:
+            if stage in row:
+                bundles.setdefault(row[stage]["ref"], []).append(row)
+        for ref, rows in bundles.items():
+            releases.append({
+                "ref": ref,
+                "stage": stage,
+                "at": rows[0][stage]["at"],
+                "pull_requests": sorted(r["number"] for r in rows),
+                "teams": sorted({r["team"] for r in rows if r["team"]}),
+                "stories": sorted({k for r in rows for k in r["stories"]}),
+                "features": sorted({r["feature"] for r in rows if r["feature"]}),
+            })
+    releases.sort(key=lambda r: (r["at"], r["stage"], r["ref"]))
+
+    def summary(key: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+        done = [r for r in rows if "production" in r]
+        return {
+            key: rows[0][key] if key != "story" else "",
+            "merged": len(rows),
+            "released": len(done),
+            "awaiting_release": len(rows) - len(done),
+            "median_hours_merge_to_production": median_hours([r["hours_merge_to_production"] for r in done]),
+            "median_hours_start_to_production": median_hours([r["hours_start_to_production"] for r in done]),
+        }
+
+    def grouped(key: str) -> list[dict[str, Any]]:
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for row in pulls:
+            groups.setdefault(row[key], []).append(row)
+        return [summary(key, rows) for _, rows in sorted(groups.items())]
+
+    stories: dict[str, list[dict[str, Any]]] = {}
+    for row in pulls:
+        for key in row["stories"]:
+            stories.setdefault(key, []).append(row)
+    story_rows = []
+    for key, rows in sorted(stories.items()):
+        entry = summary("story", rows)
+        entry["story"] = key
+        entry["pull_requests"] = sorted(r["number"] for r in rows)
+        entry["teams"] = sorted({r["team"] for r in rows if r["team"]})
+        entry["features"] = sorted({r["feature"] for r in rows if r["feature"]})
+        story_rows.append(entry)
+
+    return {
+        "pull_requests": pulls,
+        "releases": releases,
+        "teams": grouped("team"),
+        "features": [f for f in grouped("feature") if f["feature"]],
+        "stories": story_rows,
+        "unassigned": {
+            "without_team": sum(1 for r in pulls if not r["team"]),
+            "without_story": sum(1 for r in pulls if not r["stories"]),
+            "without_feature": sum(1 for r in pulls if not r["feature"]),
+        },
+    }
+
+
+# --------------------------------------------------------------------------
 # Calculation
 
 
@@ -1867,6 +2135,7 @@ def collect(
     checks_http: Http | None = None,
     history: str = "HEAD",
     on_commit: bool = False,
+    ledger_http: Http | None = None,
 ) -> dict[str, Any]:
     """Read every source, rebuild the events and return the measures document.
 
@@ -1926,6 +2195,8 @@ def collect(
     sources.append(deploy_status)
 
     known = {d["ref"]: d.get("sha", "") for d in linked if d.get("sha")}
+    carried: dict[str, dict[str, str]] = {"production": shipped}
+    released_at: dict[str, dict[str, datetime]] = {"production": {d["ref"]: d["at"] for d in linked}}
     stage_derived: list[dict[str, Any]] = []
     for stage in STAGES:
         settings = config["stages"][stage]
@@ -1942,7 +2213,9 @@ def collect(
         except SourceError as error:
             state.update(status=error.status, detail=error.detail)
             releases = []
-        staged, _ = link_deployments(root, releases, projects)
+        staged, stage_shipped = link_deployments(root, releases, projects)
+        carried[stage] = stage_shipped
+        released_at[stage] = {r["ref"]: r["at"] for r in staged}
         for release in staged:
             # An event names where it was read from: published releases are read from the code host.
             event = stage_event(stage, release, "github" if settings["source"] == "releases" else settings["source"])
@@ -1995,6 +2268,26 @@ def collect(
                 state["cursor"] = prior["cursor"]
             if prior.get("last_sync"):
                 state["last_sync"] = prior["last_sync"]
+        sources.append(state)
+
+    ledger_on = config["ledger"]["source"] == "github"
+    if ledger_on and on_commit:
+        if "ledger" in previous_sources:
+            sources.append(previous_sources["ledger"])
+    elif ledger_on:
+        state = {"id": "ledger", "adapter": "github-pulls", "status": "ok", "last_sync": fmt_time(as_of)}
+        try:
+            repository = github_repository(root, config["ledger"].get("repository", ""), "ledger.repository")
+            reader = GitHubLedger(ledger_http or checks_http or github_http(), config, repository, root, projects)
+            for event in reader.events(previous_sources.get("ledger", {}).get("cursor")):
+                events[event["id"]] = event
+            state["cursor"] = fmt_time(as_of)
+        except SourceError as error:
+            state.update(status=error.status, detail=error.detail)
+            prior = previous_sources.get("ledger", {})
+            for kept in ("cursor", "last_sync"):
+                if prior.get(kept):
+                    state[kept] = prior[kept]
         sources.append(state)
 
     obligation_checks = config["obligations"]["names"] if config["obligations"]["source"] == "checks" else []
@@ -2073,6 +2366,9 @@ def collect(
         "readings": readings,
         "quality": quality,
     }
+    if ledger_on:
+        horizon = as_of - timedelta(days=int(config["work_items"]["lookback_days"]))
+        document["ledger"] = build_ledger(live_events(events), carried, released_at, horizon)
     return {"document": document, "events": events}
 
 
@@ -2491,7 +2787,7 @@ def record(root: Path, *recorded: dict[str, Any]) -> None:
 # The measures as RDF, in the terms of the ontology in ../ontology/
 
 ONTOLOGY_IRI = "https://dromologue.ai/ns/sloop#"
-ONTOLOGY_VERSION = "1.6.0"
+ONTOLOGY_VERSION = "1.7.0"
 MEASURE_TERMS = {
     "cycle-time": "CycleTime",
     "change-failure-rate": "ChangeFailureRate",
@@ -2679,6 +2975,12 @@ def init(root: Path, args: argparse.Namespace, ignore: bool = True) -> list[str]
                 settings["handover_glob"] = args.handover_glob or config["deployments"]["handover_glob"]
             if source == "tags" and not settings["tag_pattern"]:
                 raise SystemExit(f"--{stage}-source tags needs --{stage}-tag-pattern.")
+        if getattr(args, "ledger", "none") == "github":
+            marker = getattr(args, "team_marker", "") or "label"
+            config["ledger"]["source"] = "github"
+            config["ledger"]["team"]["marked_by"] = marker
+            config["ledger"]["team"]["names"] = [slug(name) for name in getattr(args, "team", [])]
+            config["ledger"]["authors"] = bool(getattr(args, "ledger_authors", False))
         on_default = getattr(args, "store_on_default_branch", False)
         config["store"]["branch"] = "" if on_default else (getattr(args, "branch", "") or DEFAULT_STORE_BRANCH)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -2963,6 +3265,13 @@ def main(argv: list[str] | None = None) -> int:
         p_init.add_argument(f"--{stage}-source", choices=["none", "tags", "releases", "recorded", "handovers"], default="none",
                             help=f"how the record shows that {meaning}")
         p_init.add_argument(f"--{stage}-tag-pattern", default="", help=f"the tags that mark that {meaning}")
+    p_init.add_argument("--ledger", choices=["none", "github"], default="none",
+                        help="record every merged pull request by team, story and feature, and the release that carried it")
+    p_init.add_argument("--team", action="append", default=[], help="a team that works in the repository; repeat for more")
+    p_init.add_argument("--team-marker", choices=["label", "codeowners", "branch", "title"], default="label",
+                        help="how a pull request says which team it is from (default: a team:<name> label)")
+    p_init.add_argument("--ledger-authors", action="store_true",
+                        help="keep each pull request's author, so a person can draw a page of their own")
     p_init.add_argument("--store-on-default-branch", action="store_true",
                         help="keep the measures on the default branch, not on a branch of their own (needs pushes to it)")
     p_init.add_argument("--force", action="store_true")
@@ -2983,6 +3292,9 @@ def main(argv: list[str] | None = None) -> int:
     p_dash.add_argument("--store", action="store_true",
                         help="write the page into the store, as measures/dashboard.html beside measures.json, and push it")
     p_dash.add_argument("--title", default="", help="the page's title (default: Delivery measures)")
+    p_dash.add_argument("--team", default="", help="draw the pull requests of one team only, with --out")
+    p_dash.add_argument("--author", default="", help="draw the pull requests of one author only, with --out; "
+                                                     "needs ledger.authors")
 
     p_dep = commands.add_parser("record-deployment", help="record a production deployment as it happens")
     p_dep.add_argument("--ref", required=True, help="a release or deployment identifier")
@@ -3119,6 +3431,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "dashboard":
         if not (args.out or args.store):
             parser.error("dashboard needs --out, or --store to keep the page in the store")
+        if args.store and (args.team or args.author):
+            parser.error("--store keeps the page for every team and a page for each team; "
+                         "draw one team's or one author's page with --out")
         out = Path(args.out).resolve() if args.out else None
 
         def run(store: Store) -> str:
@@ -3127,7 +3442,13 @@ def main(argv: list[str] | None = None) -> int:
             if read_json(store.path / MEASURES_DIR / OUTPUT_FILE) is None:
                 raise SourceError("not_configured", "no measures file to draw; run collect first")
             document, events = dashboard.load(store.path / MEASURES_DIR)
-            page = dashboard.render(document, events, args.title, now=now_utc())
+            for name, value in (("--team", args.team), ("--author", args.author)):
+                if value and not re.fullmatch(r"[A-Za-z0-9._-]+", value):
+                    raise SourceError("not_configured", f"{name} takes a key such as payments, not {value!r}")
+            if args.author and not any(r.get("author") for r in (document.get("ledger") or {}).get("pull_requests", [])):
+                raise SourceError("not_configured", "the ledger keeps no authors; set ledger.authors to true in "
+                                                    "measures/config.json and collect again")
+            page = dashboard.render(document, events, args.title, now=now_utc(), team=args.team, author=args.author)
             written = []
             if out:
                 out.parent.mkdir(parents=True, exist_ok=True)
@@ -3136,6 +3457,18 @@ def main(argv: list[str] | None = None) -> int:
             if args.store:
                 (store.path / MEASURES_DIR / DASHBOARD_FILE).write_text(page, encoding="utf-8")
                 written.append(f"{MEASURES_DIR}/{DASHBOARD_FILE} in the store")
+                teams = sorted({r["team"] for r in (document.get("ledger") or {}).get("pull_requests", [])
+                                if r.get("team")})
+                folder = store.path / MEASURES_DIR / TEAM_PAGES
+                if folder.is_dir():
+                    for stale in folder.glob("*.html"):
+                        stale.unlink()
+                for team in teams:
+                    folder.mkdir(exist_ok=True)
+                    (folder / f"{team}.html").write_text(
+                        dashboard.render(document, events, args.title, now=now_utc(), team=team), encoding="utf-8")
+                if teams:
+                    written.append(f"a page for each of {len(teams)} teams in {MEASURES_DIR}/{TEAM_PAGES}/")
             return "Wrote " + " and ".join(written) + "."
         return with_store(args, root, run, writes=args.store, message="measures: draw the dashboard")
 

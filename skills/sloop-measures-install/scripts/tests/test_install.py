@@ -141,6 +141,37 @@ class Install(unittest.TestCase):
         self.assertIn("is not a git repository", output)
 
 
+class TeamsLedger(unittest.TestCase):
+    def test_pull_requests_are_recorded_by_team_on_github_and_not_elsewhere(self):
+        # SPEC: AC-INST-13
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            repo.commit("Add step 1", "2026-12-01T08:00:00Z")
+            repo.tag("v1.0.0", "2026-12-01T12:00:00Z")
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none", "--plan")
+            self.assertIn("Pull requests: each merged one recorded by team (a team:<name> label; say which teams", output)
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none",
+                               "--team", "Payments", "--team", "search", "--team-marker", "codeowners",
+                               "--ledger-authors")
+            self.assertEqual(code, 0, output)
+            ledger = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))["ledger"]
+            self.assertEqual(ledger["source"], "github")
+            self.assertEqual(ledger["team"], {"marked_by": "codeowners", "label_prefix": "team:",
+                                              "names": ["payments", "search"]})
+            self.assertTrue(ledger["authors"])
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp), github=False)
+            repo.commit("Add step 1", "2026-12-01T08:00:00Z")
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none")
+            self.assertEqual(code, 0, output)
+            self.assertIn("Pull requests: not recorded by team", output)
+            config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual(config["ledger"]["source"], "none")
+            code, output = cli("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none",
+                               "--ledger", "github", "--force")
+            self.assertEqual(code, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
 
