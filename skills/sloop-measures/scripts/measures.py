@@ -3195,11 +3195,22 @@ class Store:
         git(self.root, "worktree", "add", "--detach", "--force", str(self._worktree), start)
         self.path = self._worktree
         # A store on a branch of its own takes the configuration the team committed
-        # with the skill, the first time it is saved.
+        # with the skill, the first time it is saved. After that the default branch's
+        # copy still wins, because that is the one the team reviews: a team added or
+        # a check named there must reach the store, or it is never read.
         mine, theirs = self.path / MEASURES_DIR / CONFIG_FILE, self.root / MEASURES_DIR / CONFIG_FILE
-        if self.branch != self.default and not mine.exists() and theirs.exists():
-            mine.parent.mkdir(parents=True, exist_ok=True)
-            mine.write_text(theirs.read_text(encoding="utf-8"), encoding="utf-8")
+        if self.branch != self.default:
+            try:
+                reviewed = git(self.root, "show", f"{self.tracking(self.default)}:{MEASURES_DIR}/{CONFIG_FILE}")
+                json.loads(reviewed)
+            except (SourceError, ValueError):
+                reviewed = ""
+            if reviewed and (not mine.exists() or mine.read_text(encoding="utf-8") != reviewed):
+                mine.parent.mkdir(parents=True, exist_ok=True)
+                mine.write_text(reviewed, encoding="utf-8")
+            elif not mine.exists() and theirs.exists():
+                mine.parent.mkdir(parents=True, exist_ok=True)
+                mine.write_text(theirs.read_text(encoding="utf-8"), encoding="utf-8")
         return self
 
     def tracking(self, branch: str = "") -> str:

@@ -436,6 +436,10 @@ squash merge that keeps `PAY-12` in its title is enough. `--ledger-authors`
 keeps each author's login, which is what lets a person draw a page of their
 own pull requests; leave it off and no login is stored.
 
+The configuration the team reviews is `measures/config.json` on the default
+branch. The store keeps a copy and takes each change merged there at the next
+collection, so a team is added, or a check named, by an ordinary pull request.
+
 A pull request with several team labels counts for each team it names. One
 that names a team missing from `--team` has no team, and the page says which
 name was not listed, so add the team or correct the label. A pull request
