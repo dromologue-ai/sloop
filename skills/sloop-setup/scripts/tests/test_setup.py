@@ -103,6 +103,42 @@ class SetupTest(unittest.TestCase):
                 if url.startswith(s.DOCS):
                     self.assertTrue((SLOOP / url[len(s.DOCS):].split("#")[0]).exists(), url)
 
+    # SPEC: AC-SETUP-13
+    def test_the_security_guidance_is_given_in_full_with_the_plan_and_the_report(self):
+        import re
+        repo = repository()
+        _, plan, _ = setup("--target", str(repo), "--plan")
+        code, report, err = self.install(repo, "--security-owner", "Asha Rao")
+        self.assertEqual(code, 0, err)
+        for out in (plan, report):
+            said = out[out.index("Security, to explain to the person"):]
+            for number in range(1, 9):
+                self.assertIn(f"\n  {number}. ", said)
+            for words in ("environment sloop-measures", "never as a repository or organisation secret",
+                          "Replace any tracker token", "installer with --force", "require a review",
+                          "service account", "pull_request_target", "pinned to a commit",
+                          "commits and pushes nothing", "privately"):
+                self.assertIn(words, said)
+            links = re.findall(r"\]\((\S+?)\)", said)
+            self.assertGreaterEqual(len(links), 7)
+            for url in links:
+                self.assertTrue(url.startswith("https://"), url)
+                if url.startswith(s.DOCS):
+                    page = SLOOP / url[len(s.DOCS):].split("#")[0]
+                    self.assertTrue(page.exists(), url)
+                    if "#" in url:  # the heading the link lands on is there
+                        headings = {re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-")
+                                    for h in re.findall(r"^#+ (.+)$", page.read_text(), re.M)}
+                        self.assertIn(url.split("#")[1], headings, url)
+            self.assertNotIn("WARNING", said)
+        self.assertIn("owner: Asha Rao", report)
+        self.assertEqual(json.loads((repo / "sloop.json").read_text())["security"]["owner"], "Asha Rao")
+        job = repo / ".github" / "workflows" / "measures.yml"
+        job.parent.mkdir(parents=True, exist_ok=True)
+        job.write_text("jobs:\n  sloop-measures:\n    env:\n      JIRA_API_TOKEN: x\n")
+        _, plan, _ = setup("--target", str(repo), "--plan")
+        self.assertIn("WARNING: .github/workflows/measures.yml here was written before S Loop 3.4.0", plan)
+
     # SPEC: AC-SETUP-03
     def test_installs_every_s_loop_skill_without_its_tests(self):
         repo = repository()

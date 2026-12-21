@@ -11,7 +11,7 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.10.0"
+  version: "1.11.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"
@@ -108,6 +108,12 @@ team's usual review.
    which measures cannot be read yet and why, with the source that would feed
    each (the measures skill's `references/setup.md`, "Making every measure
    readable"), and name the files to commit.
+   Then explain the security guidance the script printed, every line of it,
+   in plain words and with its links: it is printed with the plan and with
+   the report so that nobody has to go looking. Where it warns that the job
+   in the repository predates S Loop 3.4.0, say so first: the job is written
+   again with `--force`, the secrets move to the environment, and the
+   tracker's token is replaced.
    When Jira was chosen, tell them to create the `sloop-measures` environment,
    restricted to the default branch, and to add `JIRA_BASE_URL`, `JIRA_EMAIL`
    and `JIRA_API_TOKEN` there for a read-only account, with the commands the
@@ -242,6 +248,13 @@ credentials are never repository secrets.
 **AC-INST-18.** Given `--release-workflow`, repeated, the job it writes also
 runs when each named workflow finishes, because a release that a workflow
 publishes with its own token starts no run; without it the plan says so.
+
+**AC-INST-20.** The plan and the report both end with the security guidance:
+which job is handed a secret, review on the default branch, pinned actions,
+and links with full addresses to the rule and to the security policy. Where
+the repository holds a measures job written before S Loop 3.4.0, both warn
+that it hands secrets to any branch and say to run again with `--force`,
+move the secrets and replace the token.
 
 ## References
 

@@ -167,6 +167,30 @@ class Install(unittest.TestCase):
         self.assertIn("environments/sloop-measures/deployment-branch-policies -f name=trunk", output)
         self.assertIn("never as repository or organisation secrets", output)
 
+    def test_the_security_guidance_ends_the_plan_and_the_report_and_an_old_job_is_warned_of(self):
+        # SPEC: AC-INST-20
+        base = ("--target", str(self.repo.path), "--source", str(SOURCE))
+        code, plan = cli(*base, "--plan")
+        self.assertEqual(code, 0, plan)
+        code, report = cli(*base)
+        self.assertEqual(code, 0, report)
+        for output in (plan, report):
+            said = output[output.index("Security, to explain to the person"):]
+            self.assertIn("is handed a stored secret, from the environment sloop-measures", said)
+            self.assertIn("required review", said)
+            self.assertIn("pinned to commits", said)
+            self.assertIn("setup.md#no-stored-secret-within-reach-of-a-branch", said)
+            self.assertIn("https://github.com/dromologue-ai/sloop/blob/main/SECURITY.md", said)
+            self.assertNotIn("WARNING", said)
+        workflow = self.repo.path / ".github" / "workflows" / "measures.yml"
+        workflow.write_text("jobs:\n  sloop-measures:\n    env:\n      JIRA_API_TOKEN: x\n", encoding="utf-8")
+        for output in (cli(*base, "--plan")[1], cli(*base)[1]):
+            self.assertIn("was written before S Loop 3.4.0 and hands its secrets to a run on any", output)
+            self.assertIn("--force", output[output.index("WARNING"):])
+        code, output = cli(*base, "--force")
+        self.assertNotIn("WARNING", output)
+        self.assertIn("sloop-measures-branch", workflow.read_text())
+
     def test_the_job_follows_a_workflow_that_publishes_with_its_own_token(self):
         # SPEC: AC-INST-18
         code, output = cli("--target", str(self.repo.path), "--source", str(SOURCE), "--plan")
