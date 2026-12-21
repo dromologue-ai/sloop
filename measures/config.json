@@ -1,0 +1,82 @@
+{
+  "config_version": "1.0.0",
+  "deployments": {
+    "source": "tags",
+    "tag_pattern": "v[0-9]*",
+    "handover_glob": "docs/handovers/*.md",
+    "environment": "production",
+    "require_passed_checks": true
+  },
+  "stages": {
+    "version": {
+      "source": "tags",
+      "tag_pattern": "v[0-9]*",
+      "handover_glob": ""
+    },
+    "customer": {
+      "source": "releases",
+      "tag_pattern": "v[0-9]*",
+      "handover_glob": ""
+    }
+  },
+  "work_items": {
+    "source": "pull_requests",
+    "project_keys": [],
+    "repository": "",
+    "started_labels": [
+      "in progress"
+    ],
+    "exclude_issue_types": [
+      "Epic"
+    ],
+    "lookback_days": 365,
+    "browse_url": ""
+  },
+  "failures": {
+    "sources": [
+      "reverts",
+      "hotfixes",
+      "failed_checks",
+      "recorded"
+    ],
+    "hotfix_pattern": "(?i)^hotfix\\b",
+    "attribution_window_days": 7,
+    "incident_jql": "",
+    "incident_label": "incident"
+  },
+  "rework": {
+    "fix_pattern": "(?i)^(hot|bug)?fix(es|ed)?\\b"
+  },
+  "obligations": {
+    "source": "checks",
+    "names": [
+      "ontology",
+      "scripts (3.13)"
+    ]
+  },
+  "windows_days": [
+    30,
+    90
+  ],
+  "sprints": {
+    "start": "2026-12-17",
+    "length_days": 14
+  },
+  "measured_from": "",
+  "checks": {
+    "source": "github",
+    "names": [
+      "ontology",
+      "scripts (3.10)",
+      "scripts (3.13)",
+      "ontology-skills"
+    ],
+    "repository": ""
+  },
+  "confluence": {
+    "page_id": ""
+  },
+  "store": {
+    "branch": "measures"
+  }
+}
