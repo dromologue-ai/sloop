@@ -846,6 +846,11 @@ compares a team with its own history and never prints a tier.
 - **AC-STORE-07.** `move-store` copies a store kept on the default branch to
   a branch of its own, sets `store.branch` there, leaves the default branch
   unchanged, and refuses when the target branch already holds a store.
+- **AC-STORE-08.** Where the store is on a branch of its own and the default
+  branch carries `measures/config.json`, the default branch's copy is the
+  configuration: a change merged there is taken into the store by the next
+  command that opens it, from any clone. Where the default branch carries
+  none, the store's own copy stands.
 - **AC-LOOP-01.** Each step recorded with `record-step` is kept in the
   repository's measures store whatever order it is recorded in, a fix keeps
   the finding it answers, two fixes recorded at the same time for different

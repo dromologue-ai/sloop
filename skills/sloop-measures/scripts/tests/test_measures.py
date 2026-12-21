@@ -1593,6 +1593,27 @@ class RunRecord(StoreCase):
         written = json.loads((self.bob / "measures" / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(written["store"]["branch"], "")
 
+    def test_a_change_to_the_configuration_on_the_default_branch_reaches_the_store(self):
+        # SPEC: AC-STORE-08
+        # Found in the lab: the checks a release must pass were named in a reviewed change to the default
+        # branch, and the store went on reading the copy it took on its first day.
+        self.cli(self.alice.path, "--local", "init", "--tag-pattern", "v*")
+        run(self.alice.path, "git", "add", "measures/config.json", ".gitignore")
+        run(self.alice.path, "git", "commit", "--quiet", "-m", "measures configuration")
+        run(self.alice.path, "git", "push", "--quiet", "origin", "main")
+        self.cli(self.alice.path, "collect")
+        stored = json.loads(run(self.remote, "git", "show", "measures:measures/config.json"))
+        self.assertEqual(stored["checks"]["names"], [])
+        path = self.alice.path / "measures" / "config.json"
+        config = json.loads(path.read_text(encoding="utf-8"))
+        config["checks"]["names"] = ["test"]
+        path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+        run(self.alice.path, "git", "commit", "--quiet", "-am", "name the checks")
+        run(self.alice.path, "git", "push", "--quiet", "origin", "main")
+        self.cli(self.bob, "collect")  # from another clone, as the pipeline runs it
+        stored = json.loads(run(self.remote, "git", "show", "measures:measures/config.json"))
+        self.assertEqual(stored["checks"]["names"], ["test"])
+
     def test_the_nightly_page_is_written_into_the_store(self):
         # SPEC: AC-STORE-06
         self.cli(self.alice.path, "init", "--tag-pattern", "v*")
