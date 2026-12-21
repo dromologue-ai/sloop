@@ -11,7 +11,7 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.9.0"
+  version: "1.10.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"
@@ -108,8 +108,12 @@ team's usual review.
    which measures cannot be read yet and why, with the source that would feed
    each (the measures skill's `references/setup.md`, "Making every measure
    readable"), and name the files to commit.
-   When Jira was chosen, tell them to add `JIRA_BASE_URL`, `JIRA_EMAIL` and
-   `JIRA_API_TOKEN` as repository secrets for a read-only account.
+   When Jira was chosen, tell them to create the `sloop-measures` environment,
+   restricted to the default branch, and to add `JIRA_BASE_URL`, `JIRA_EMAIL`
+   and `JIRA_API_TOKEN` there for a read-only account, with the commands the
+   script printed. They are never repository or organisation secrets: those
+   are given to a workflow on any branch, so anyone who can push a branch
+   could read them.
 
 A second run keeps the team's configuration and nightly job as they are, and
 replaces only the copy of the measures skill, which is how the measures are
@@ -223,9 +227,17 @@ pass.
 
 **AC-INST-17.** The job it writes is hardened, so a repository's own rules
 for workflows pass it unchanged: the workflow starts with read access to the
-contents and nothing else, and the one job is given the write it needs; each
+contents and nothing else, and each job is given the write it needs; each
 action is pinned to a commit; the checkout leaves no token on disk; and no
 value is written into a shell script.
+
+**AC-INST-19.** No stored secret is within reach of a branch. The job it
+writes names a secret in one job only: the one that runs on the repository's
+default branch, by name, and takes its secrets from the `sloop-measures`
+environment. The job for every other ref is handed none and collects with
+`--no-secrets`. Where Jira is the tracker, the report gives the commands that
+create the environment restricted to the default branch, and says the
+credentials are never repository secrets.
 
 **AC-INST-18.** Given `--release-workflow`, repeated, the job it writes also
 runs when each named workflow finishes, because a release that a workflow

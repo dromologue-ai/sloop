@@ -538,10 +538,75 @@ files or the logs. The script reads them from the environment:
 | `CONFLUENCE_BASE_URL`, `CONFLUENCE_EMAIL`, `CONFLUENCE_API_TOKEN` | publishing the page, with write access to that page only |
 | `GITHUB_TOKEN` | reading check results and GitHub issues, with read access to checks, statuses and issues |
 
-In CI they come from the platform's secret store. On a developer machine they
-come from the operating system's keychain or a git-ignored `.env` loaded by the
-shell. Keep the publishing credential separate from the reading one, so the
-collector stays read-only.
+On a developer machine they come from the operating system's keychain or a
+git-ignored `.env` loaded by the shell. Keep the publishing credential
+separate from the reading one, so the collector stays read-only. Use a
+service account that can read the named projects and nothing else, and
+replace its token on a schedule.
+
+### No stored secret within reach of a branch
+
+On GitHub a push to any branch runs that branch's copy of the workflow and of
+the script. A repository or organisation secret is given to any workflow on
+any branch, so whoever can push a branch can read it, simply by editing the
+workflow on that branch; no review stands in the way. The measures job runs
+on every push, so a tracker's token kept as a repository secret would be
+within reach of every person and every agent with write access.
+
+The job is therefore written as two, and the secrets are kept where GitHub
+itself refuses them to a branch:
+
+- `sloop-measures` runs on the default branch alone and takes the tracker's
+  credentials from the **environment** `sloop-measures`.
+- `sloop-measures-branch` runs for every other ref, is handed no stored
+  secret, and collects with `collect --no-secrets`: everything the run's own
+  token reaches is read, and the tracker's last state is kept.
+
+The `if:` lines in the workflow only save a wasted run, since a branch can
+edit them. The control is the environment, and it holds only with both parts:
+
+1. Create the environment and restrict it to the default branch (Settings,
+   Environments, `sloop-measures`, Deployment branches and tags: Selected
+   branches and tags, the default branch alone):
+
+   ```sh
+   gh api -X PUT repos/OWNER/REPO/environments/sloop-measures --input - \
+     <<< '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+   gh api -X POST repos/OWNER/REPO/environments/sloop-measures/deployment-branch-policies \
+     -f name=main -f type=branch
+   ```
+
+2. Add the credentials as secrets of that environment, and of nothing else:
+
+   ```sh
+   gh secret set JIRA_BASE_URL  --env sloop-measures
+   gh secret set JIRA_EMAIL     --env sloop-measures
+   gh secret set JIRA_API_TOKEN --env sloop-measures
+   ```
+
+   Delete any repository or organisation secret of the same name
+   (`gh secret delete JIRA_API_TOKEN`), and replace a token that was ever
+   kept as one: it must be treated as read.
+
+A run from any other branch or tag that names the environment is refused by
+GitHub before it starts, whatever its workflow says. Protect the default
+branch itself with required review, so that the copy of the script the
+trusted job runs has been read by a second person; for a stricter house, add
+required reviewers to the environment, at the cost of an approval per run.
+Should a token still reach a branch's run, the script puts it down unused and
+the run warns that it must be moved and replaced.
+
+The script's own handling follows the same rule. A credential is sent only to
+an `https://` address, a redirect is refused, so it is never repeated to
+another host, git is never started with a tracker's credential in its
+environment, and the run's token is handed to git in the command's
+environment, never on a command line or on disk. Secrets are not given to
+workflows run from forks: never switch the job to `pull_request_target`.
+
+Other code hosts have the same shape under other names: keep the tracker's
+credential in a protected variable (GitLab), a secured environment (Bitbucket)
+or a variable group with a branch check (Azure DevOps), given to the default
+branch alone, and run `collect --no-secrets` everywhere else.
 
 In an agent session the Atlassian Rovo MCP server, signed in with OAuth, is the
 easier way to explore Jira and explain a reading. The figures still come only
@@ -550,7 +615,8 @@ from the script.
 ## The scheduled job and every commit
 
 [workflow-example.yml](workflow-example.yml) runs `collect` on every push and
-every night with the full history, leaving out pushes to the store's own
+every night with the full history (with the tracker's credentials on the
+default branch alone, and `collect --no-secrets` on every other ref), leaving out pushes to the store's own
 branch, in one concurrency group so two runs never race, and writes the
 status to the job summary. The deployment step, where used, joins the same
 group.

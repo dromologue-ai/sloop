@@ -300,10 +300,12 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 3.3.0. Each release is tagged here, and each skill's version is
+This is S Loop 3.4.0. Each release is tagged here, and each skill's version is
 in its front matter. A merge to main that raises the version on this line is
 published as a release by the `release` workflow, with the merge's message as
 its notes.
+What the S Loop holds to on security, and how to report a fault, is in
+[SECURITY.md](SECURITY.md).
 Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 Every pull request needs the maintainer's approval before it merges.
 

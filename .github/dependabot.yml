@@ -1,0 +1,10 @@
+# Every action is pinned to a commit. This moves the pins, with the version
+# beside each, as releases are published.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7 # a release is taken once it has stood for a week

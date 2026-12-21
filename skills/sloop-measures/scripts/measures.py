@@ -50,7 +50,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.13.0"
+GENERATOR_VERSION = "0.14.0"
 SCHEMA_VERSION = "1.11.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
@@ -465,29 +465,63 @@ def write_events(root: Path, events: dict[str, dict[str, Any]]) -> list[str]:
 REMOTE_COMMANDS = {"fetch", "push", "ls-remote"}
 
 
-def git_credentials() -> list[str]:
+# Names a child process is never handed: git needs none of them, and a hook or a
+# helper it starts must not find a tracker's credentials in its environment.
+SECRET_NAMES = ("JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN",
+                "CONFLUENCE_BASE_URL", "CONFLUENCE_EMAIL", "CONFLUENCE_API_TOKEN",
+                "GITHUB_TOKEN", "GH_TOKEN")
+
+
+def git_credentials() -> dict[str, str]:
     """In a pipeline whose checkout left no token on disk, as a hardened
     workflow asks (persist-credentials: false), the job's own token is passed
-    to git for this one command. It is never written to the repository's
-    configuration, and nothing is passed outside a pipeline."""
+    to git for this one command, as configuration held in the command's
+    environment. It is never written to the repository's configuration and
+    never put on a command line, where any process on the runner could read
+    it, and nothing is passed outside a pipeline."""
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if not token or os.environ.get("GITHUB_ACTIONS") != "true":
-        return []
-    import base64
+        return {}
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+    if not server.lower().startswith("https://"):
+        return {}  # a token is never sent over a connection that is not encrypted
     basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
     key = f"http.{server}/.extraheader"
+    try:
+        first = int(os.environ.get("GIT_CONFIG_COUNT", "0") or 0)
+    except ValueError:
+        first = 0
     # The empty value first clears a header an earlier checkout may have left, since
     # the code host refuses a request that carries two.
-    return ["-c", f"{key}=", "-c", f"{key}=AUTHORIZATION: basic {basic}"]
+    return {
+        "GIT_CONFIG_COUNT": str(first + 2),
+        f"GIT_CONFIG_KEY_{first}": key, f"GIT_CONFIG_VALUE_{first}": "",
+        f"GIT_CONFIG_KEY_{first + 1}": key, f"GIT_CONFIG_VALUE_{first + 1}": f"AUTHORIZATION: basic {basic}",
+    }
+
+
+def git_environment(remote: bool = False) -> dict[str, str]:
+    """What git is started with: no stored secret, no prompt for a password,
+    and the job's token only for a command that speaks to the remote."""
+    # Outside a pipeline a person's own git may sign in with GH_TOKEN, so the code
+    # host's token is taken away only where this script hands it over itself.
+    piped = os.environ.get("GITHUB_ACTIONS") == "true"
+    env = {k: v for k, v in os.environ.items()
+           if k not in SECRET_NAMES or (not piped and k in ("GITHUB_TOKEN", "GH_TOKEN"))}
+    if piped:
+        env["GIT_TERMINAL_PROMPT"] = "0"
+    if remote:
+        env.update(git_credentials())
+    return env
 
 
 def git(root: Path, *args: str) -> str:
     result = subprocess.run(
-        ["git", *(git_credentials() if args and args[0] in REMOTE_COMMANDS else []), "-C", str(root), *args],
+        ["git", "-C", str(root), *args],
         check=False,
         capture_output=True,
         text=True,
+        env=git_environment(bool(args) and args[0] in REMOTE_COMMANDS),
     )
     if result.returncode != 0:
         raise SourceError("failed", f"git {args[0]}: {result.stderr.strip()[:200]}")
@@ -954,11 +988,36 @@ def failures_from_incidents(
 Http = Callable[[str, str, dict[str, Any] | None], dict[str, Any]]
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A request that carries a credential is never sent on to another
+    address: a redirect is refused, so no site can ask for the credential to
+    be repeated to a host the team did not name."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        raise urllib.error.HTTPError(req.full_url, code, "redirect refused", headers, fp)
+
+
+def secure_base(base_url: str) -> str:
+    """The address a credential may be sent to: https, a host, and nothing
+    that hides another host. http is taken only for this machine, for tests."""
+    parts = urllib.parse.urlsplit(base_url.strip())
+    local = parts.hostname in ("localhost", "127.0.0.1", "::1")
+    if parts.scheme != "https" and not (parts.scheme == "http" and local):
+        raise SourceError("not_configured", "the site's address must start with https://; "
+                                            "a credential is never sent unencrypted")
+    if not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
+        raise SourceError("not_configured", "the site's address must be https://host and a path, nothing more")
+    return base_url.strip().rstrip("/")
+
+
 def http_client(base_url: str, authorization: str, accept: str = "application/json") -> Http:
+    base = secure_base(base_url)
+    opener = urllib.request.build_opener(NoRedirect)
+
     def call(method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         data = json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(
-            base_url.rstrip("/") + path,
+            base + path,
             data=data,
             method=method,
             headers={
@@ -969,13 +1028,18 @@ def http_client(base_url: str, authorization: str, accept: str = "application/js
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
+            with opener.open(request, timeout=60) as response:
                 return json.loads(response.read().decode() or "{}")
         except urllib.error.HTTPError as error:
+            if 300 <= error.code < 400:
+                raise SourceError("failed", f"the site redirected {path.split('?')[0]}; the credential was "
+                                            "not sent on. Give the site's own address") from None
             status = "auth_failed" if error.code in (401, 403) else "failed"
             raise SourceError(status, f"HTTP {error.code} from {path.split('?')[0]}") from None
         except urllib.error.URLError as error:
             raise SourceError("failed", f"cannot reach the site: {error.reason}") from None
+        except ValueError:
+            raise SourceError("failed", f"the site's answer from {path.split('?')[0]} was not JSON") from None
 
     return call
 
@@ -1136,7 +1200,7 @@ CHECK_LOOKUPS_PER_RUN = 200
 FAILED_CONCLUSIONS = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
 
 
-OWN_CHECKS = {"sloop-measures"}
+OWN_CHECKS = {"sloop-measures", "sloop-measures-branch"}
 
 
 class GitHubChecks:
@@ -2259,6 +2323,7 @@ def collect(
     history: str = "HEAD",
     on_commit: bool = False,
     ledger_http: Http | None = None,
+    no_secrets: bool = False,
 ) -> dict[str, Any]:
     """Read every source, rebuild the events and return the measures document.
 
@@ -2267,6 +2332,10 @@ def collect(
     asks no outside service, so it needs no credentials. The work tracker,
     the check results and releases published on the code host keep the
     events and the state the last full collection left.
+
+    `no_secrets` is the collection a branch is allowed: it reads everything
+    the run's own token reaches, and a tracker that needs a stored secret
+    (Jira) keeps the events and the state the default branch's run left.
 
     `root` is the repository whose history is read; `store` is the checkout
     holding the shared measures files, normally a temporary worktree of the
@@ -2362,7 +2431,7 @@ def collect(
         events.setdefault(event["id"], event)
 
     tracker = config["work_items"]["source"]
-    if on_commit and tracker in ("jira", "github", "pull_requests"):
+    if (on_commit and tracker in ("jira", "github", "pull_requests")) or (no_secrets and tracker == "jira"):
         if "work_items" in previous_sources:
             sources.append(previous_sources["work_items"])
     elif tracker in ("jira", "github", "pull_requests"):
@@ -3296,9 +3365,9 @@ class Store:
             identity = ["-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_EMAIL}"]
         git(self.path, *identity, "commit", "--quiet", "-m", message)
         result = subprocess.run(
-            ["git", *git_credentials(), "-C", str(self.path), "push", "--quiet", self.remote,
+            ["git", "-C", str(self.path), "push", "--quiet", self.remote,
              f"HEAD:refs/heads/{self.branch}"],
-            check=False, capture_output=True, text=True,
+            check=False, capture_output=True, text=True, env=git_environment(remote=True),
         )
         if result.returncode != 0:
             raise PushRejected(result.stderr.strip()[:300])
@@ -3308,13 +3377,36 @@ class Store:
         if self._worktree is not None:
             subprocess.run(
                 ["git", "-C", str(self.root), "worktree", "remove", "--force", str(self._worktree)],
-                check=False, capture_output=True,
+                check=False, capture_output=True, env=git_environment(),
             )
             self._worktree = None
 
 
 class PushRejected(Exception):
     pass
+
+
+def secrets_out_of_place(store: "Store") -> bool:
+    """True where a pipeline has handed the tracker's token to a run that is
+    not on the default branch. A branch runs its own copy of this script, so a
+    token it is given is a token its author can read: the token is put down
+    unused and the run says so. This is a warning to an honest team, not the
+    control; the control is the protected environment setup.md describes."""
+    if os.environ.get("GITHUB_ACTIONS") != "true" or store.local:
+        return False
+    ref = os.environ.get("GITHUB_REF", "")
+    held = [n for n in SECRET_NAMES if n.startswith(("JIRA_", "CONFLUENCE_")) and n.endswith("_TOKEN")
+            and os.environ.get(n)]
+    if not held or not store.default or ref == f"refs/heads/{store.default}":
+        return False
+    for name in SECRET_NAMES:
+        if name.startswith(("JIRA_", "CONFLUENCE_")):
+            os.environ.pop(name, None)
+    print(f"::warning title=A stored secret is within reach of a branch::{', '.join(held)} was given to a run on "
+          f"{ref or 'an unnamed ref'}, which is not the default branch. Anyone who can push a branch can read it. "
+          "It was not used. Move it to an environment restricted to the default branch and replace "
+          "the token: see references/setup.md, Secrets.", file=sys.stderr)
+    return True
 
 
 def has_remote(root: Path, remote: str) -> bool:
@@ -3422,6 +3514,9 @@ def main(argv: list[str] | None = None) -> int:
     p_collect.add_argument("--on-commit", action="store_true",
                            help="the light collection after a commit: read the repository's own records only, "
                                 "and keep the tracker's and the checks' last state; needs no credentials")
+    p_collect.add_argument("--no-secrets", action="store_true",
+                           help="the collection a branch is allowed: read what the run's own token reaches and "
+                                "keep the last state of a tracker that needs a stored secret (Jira)")
 
     p_status = commands.add_parser("status", help="report the shared measures file in plain language")
     p_status.add_argument("--json", action="store_true")
@@ -3526,7 +3621,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "collect":
         def run(store: Store) -> str:
             # The worktree is the remote branch, sharing this repository's history and tags.
-            result = collect(store.path, history=store.history(), on_commit=args.on_commit)
+            no_secrets = args.no_secrets or secrets_out_of_place(store)
+            result = collect(store.path, history=store.history(), on_commit=args.on_commit, no_secrets=no_secrets)
             document = result["document"]
             if args.dry_run:
                 return json.dumps(
@@ -3766,8 +3862,11 @@ def main(argv: list[str] | None = None) -> int:
                           writes=True, message=f"measures: record {args.kind} {args.ref}")
 
     if args.command == "publish":
-        return with_store(args, root, lambda store: publish_confluence(store.path, args.dry_run),
-                          writes=False, message="")
+        def publish(store: Store) -> str:
+            if not args.dry_run and secrets_out_of_place(store):
+                raise SourceError("not_configured", "the page is published from the default branch only")
+            return publish_confluence(store.path, args.dry_run)
+        return with_store(args, root, publish, writes=False, message="")
     return 0
 
 

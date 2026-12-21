@@ -863,7 +863,26 @@ compares a team with its own history and never prints a tier.
   each fetch and push and stored nowhere, so the job can push the store from
   a checkout that leaves no token on disk; a header an earlier checkout left
   is cleared first, since the code host refuses a request carrying two.
-  Outside a pipeline git is left as it is.
+  The token travels in the command's environment and is never put on a
+  command line, where any process on the runner could read it. Outside a
+  pipeline git is left as it is.
+- **AC-SEC-01.** `collect --no-secrets` is the collection a branch is
+  allowed. It reads what the run's own token reaches, asks nothing of a
+  tracker that needs a stored secret, and keeps that tracker's events and
+  state as the default branch's run left them, so a branch's run neither
+  needs the secret nor marks the tracker as failed.
+- **AC-SEC-02.** A credential is sent only to an `https://` address that
+  names a host and nothing else; `http://` is taken for this machine alone. A
+  redirect is refused, so a credential is never repeated to an address the
+  team did not name.
+- **AC-SEC-03.** git is never started with a tracker's credentials in its
+  environment, so nothing git starts can read them.
+- **AC-SEC-04.** In a pipeline, a tracker's token handed to a run that is not
+  on the default branch is put down unused: the collection carries on as
+  `--no-secrets`, nothing is published, and the run warns that the token is
+  within reach of a branch and must be moved and replaced.
+- **AC-SEC-05.** Both of the workflow's jobs are the measures' own checks,
+  left out of the checks a release must pass.
 - **AC-LOOP-01.** Each step recorded with `record-step` is kept in the
   repository's measures store whatever order it is recorded in, a fix keeps
   the finding it answers, two fixes recorded at the same time for different

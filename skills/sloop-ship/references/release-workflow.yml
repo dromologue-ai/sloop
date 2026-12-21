@@ -9,8 +9,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# The workflow starts read-only; the one job is given the write a release needs.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -18,11 +19,17 @@ concurrency:
 
 jobs:
   release:
+    # A release is cut from the default branch alone, however the run was started.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the tag and the release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false # the token is handed to the one step that publishes
       - name: Read the version the README states
         id: version
         run: |
