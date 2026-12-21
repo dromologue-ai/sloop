@@ -14,7 +14,7 @@ anything filled in marked as a proposal, gives them something specific to
 correct before anything is built.
 
 This is the move that holds the working practice of [the conversation before
-the hypothesis](../working-practices/conversation-before-the-hypothesis.md).
+the hypothesis](https://github.com/obra/superpowers/tree/main/skills/brainstorming).
 
 ## Without it
 

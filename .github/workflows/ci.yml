@@ -23,7 +23,9 @@ jobs:
         run: python3 -m unittest discover -s skills/sloop-measures/scripts/tests -v
       - name: Test the installer
         run: python3 -m unittest discover -s skills/sloop-measures-install/scripts/tests -v
-      - name: Test the ontology builder skills sync
+      - name: Test the setup script
+        run: python3 -m unittest discover -s skills/sloop-setup/scripts/tests -v
+      - name: Test the tools
         run: python3 -m unittest discover -s tools/tests -v
       - name: Check Ship's example release workflow is the one this repository uses
         run: cmp .github/workflows/release.yml skills/sloop-ship/references/release-workflow.yml
@@ -47,6 +49,7 @@ jobs:
           pairs = {
               "skills/sloop-measures": (["references/definitions.md", "references/dashboard.md"], "scripts/tests/test_measures.py"),
               "skills/sloop-measures-install": (["SKILL.md"], "scripts/tests/test_install.py"),
+              "skills/sloop-setup": (["SKILL.md"], "scripts/tests/test_setup.py"),
           }
           failed = False
           for skill, (criteria, tests) in pairs.items():
@@ -96,6 +99,27 @@ jobs:
           python3 "$script" --local rdf > "$work/readings.ttl"
           cd "$GITHUB_WORKSPACE"
           skill-o check skills/sloop-measures "$work/readings.ttl"
+
+  superpowers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check every superpowers skill the S Loop names is in the pinned release
+        run: python3 tools/superpowers.py --check
+      - name: Check the pinned release is the latest
+        run: python3 tools/superpowers.py --latest
+      - name: Check no superpowers skill is copied into the repository
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          held = set(json.loads(pathlib.Path("superpowers.lock.json").read_text())["skills"])
+          copied = sorted(p.parent.as_posix() for p in pathlib.Path(".").rglob("SKILL.md") if p.parent.name in held)
+          print("copied:", copied)
+          raise SystemExit(1 if copied else 0)
+          PY
 
   ontology-skills:
     runs-on: ubuntu-latest

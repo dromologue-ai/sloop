@@ -75,23 +75,27 @@ evidence before claims, test first and root cause before the fix, are the
 spine and run on every change. The rest are switched on, reduced or off for
 each change from signals Scope reads, and the choice is validated at Scaffold
 ([S-practices-01](practices/S-practices-01.md) to
-[S-practices-04](practices/S-practices-04.md)). Each page names the numbered
-practice whose gate records it.
+[S-practices-04](practices/S-practices-04.md)).
 
-| Working practice | Step | Runs |
-|---|---|---|
-| [Evidence before claims](working-practices/evidence-before-claims.md) | every step | always |
-| [Test first](working-practices/test-first.md) | Ship | always, for any behaviour |
-| [Root cause before the fix](working-practices/root-cause-before-the-fix.md) | Ship | always, for any failure met |
-| [The conversation before the hypothesis](working-practices/conversation-before-the-hypothesis.md) | Scope | in full, or reduced to one playback |
-| [Approaches compared](working-practices/approaches-compared.md) | Scaffold | where more than one way is plausible |
-| [Second reader of the plan](working-practices/second-reader-of-the-plan.md) | Scaffold | where a wrong plan is costly |
-| [Questions one at a time](working-practices/questions-one-at-a-time.md) | Specify | whenever Clarify runs |
-| [Vertical slices](working-practices/vertical-slices.md) | Specify | where the change crosses layers |
-| [Review focus](working-practices/review-focus.md) | Specify | where the change accepts input |
-| [Calls recorded, not stalls](working-practices/calls-recorded-not-stalls.md) | Ship | where the work runs unattended |
-| [Fresh context, and starting again](working-practices/fresh-context-and-starting-again.md) | Ship | where an agent builds |
-| [Review by somebody who did not build it](working-practices/review-by-somebody-who-did-not-build-it.md) | Ship | always, before release |
+S Loop does not write out the practices that
+[superpowers](https://github.com/obra/superpowers) already runs: it wraps
+superpowers at its latest release, and the skill named below is the
+explanation. The four practices that are S Loop's own have a page here.
+
+| Working practice | Step | Runs | Explained by |
+|---|---|---|---|
+| Evidence before claims | every step | always | [`verification-before-completion`](https://github.com/obra/superpowers/tree/main/skills/verification-before-completion) |
+| Test first | Ship | always, for any behaviour | [`test-driven-development`](https://github.com/obra/superpowers/tree/main/skills/test-driven-development) |
+| Root cause before the fix | Ship | always, for any failure met | [`systematic-debugging`](https://github.com/obra/superpowers/tree/main/skills/systematic-debugging) |
+| The conversation before the hypothesis | Scope | in full, or reduced to one playback | [`brainstorming`](https://github.com/obra/superpowers/tree/main/skills/brainstorming) |
+| Approaches compared | Scaffold | where more than one way is plausible | [`brainstorming`](https://github.com/obra/superpowers/tree/main/skills/brainstorming), [`writing-plans`](https://github.com/obra/superpowers/tree/main/skills/writing-plans) |
+| Second reader of the plan | Scaffold | where a wrong plan is costly | [`requesting-code-review`](https://github.com/obra/superpowers/tree/main/skills/requesting-code-review) |
+| Questions one at a time | Specify | whenever Clarify runs | [S Loop](working-practices/questions-one-at-a-time.md) |
+| Vertical slices | Specify | where the change crosses layers | [S Loop](working-practices/vertical-slices.md) |
+| Review focus | Specify | where the change accepts input | [S Loop](working-practices/review-focus.md) |
+| Calls recorded, not stalls | Ship | where the work runs unattended | [S Loop](working-practices/calls-recorded-not-stalls.md) |
+| Fresh context, and starting again | Ship | where an agent builds | [`subagent-driven-development`](https://github.com/obra/superpowers/tree/main/skills/subagent-driven-development) |
+| Review by somebody who did not build it | Ship | always, before release | [`requesting-code-review`](https://github.com/obra/superpowers/tree/main/skills/requesting-code-review), [`receiving-code-review`](https://github.com/obra/superpowers/tree/main/skills/receiving-code-review) |
 
 ## The measures
 

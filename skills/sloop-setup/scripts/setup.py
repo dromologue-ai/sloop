@@ -1,0 +1,430 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright 2026 dromologue.ai
+"""Set the S Loop up in a repository: the skills, superpowers, and the team's answers.
+
+Reads the repository first, then installs the S Loop skills where the team's
+agent reads skills, puts superpowers in at its latest release (as a Claude Code
+plugin, or as copied skills for any other agent), optionally adds the ontology
+builder skills, and writes the team's answers to `sloop.json`. The measures are
+set up afterwards by the measures installer, with the answers this script prints.
+
+    python3 setup.py --plan            # what the repository shows, and what is still to ask
+    python3 setup.py --tier standard --style A --confirmer "Priya Shah" ...
+
+Python 3.10 or later and git, standard library only. It changes files in the
+working tree only, and commits and pushes nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+REPOSITORY = "dromologue-ai/sloop"
+ARCHIVE = "https://codeload.github.com/{repo}/tar.gz/{ref}"
+SUPERPOWERS = "https://github.com/obra/superpowers"
+SUPERPOWERS_MARKETPLACE = {"source": {"source": "github", "repo": "obra/superpowers-marketplace"}}
+SUPERPOWERS_PLUGIN = "superpowers@superpowers-marketplace"
+CONFIG = "sloop.json"
+LEFT_OUT = {"tests", "__pycache__"}
+TIERS = ("guided", "standard", "lean")
+STYLES = ("A", "B")
+RELEASE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+CONSTITUTIONS = ("CONSTITUTION.md", "constitution.md", "docs/constitution.md", ".specify/memory/constitution.md")
+CI_FILES = {
+    "github-actions": ".github/workflows",
+    "gitlab-ci": ".gitlab-ci.yml",
+    "azure-pipelines": "azure-pipelines.yml",
+    "jenkins": "Jenkinsfile",
+    "circleci": ".circleci/config.yml",
+    "bitbucket-pipelines": "bitbucket-pipelines.yml",
+    "buildkite": ".buildkite",
+}
+RUNTIMES = {
+    "claude-code": (".claude", "CLAUDE.md"),
+    "codex": ("AGENTS.md", ".codex"),
+    "gemini": (".gemini", "GEMINI.md"),
+    "cursor": (".cursor",),
+}
+DOCS = "https://github.com/dromologue-ai/sloop/blob/main/"
+SP = "https://github.com/obra/superpowers"
+# The questions setup asks, in order, each with the pages a person can read
+# before answering. A question the repository answers is offered as a proposal.
+QUESTIONS = [
+    ("runtime", "Which agents does the team build with (Claude Code, Codex, Gemini CLI, Cursor, others)?",
+     [("Where each agent reads skills", DOCS + "README.md#deploying-the-skills-in-your-ai-tool")]),
+    ("host", "Where is the code hosted, and what is the default branch?",
+     [("The files the loop keeps, and where", DOCS + "skills/sloop-method/references/files.md")]),
+    ("merge", "Who may merge to the default branch, and which checks must pass first?",
+     [("Review by somebody who did not build it", DOCS + "docs/explainers/practices/S-ship-09.md"),
+      ("The enforced layer runs before release", DOCS + "docs/explainers/practices/S-ship-02.md")]),
+    ("ci", "Which CI system runs the checks, and which of its checks encode the team's obligations?",
+     [("Obligation checks run from the first commit", DOCS + "docs/explainers/practices/S-scaffold-06.md"),
+      ("Obligations discharged", DOCS + "docs/explainers/measures/obligations-discharged.md")]),
+    ("tracker", "Where are the stories and features kept, and what address opens one ({key} for its key)?",
+     [("Cycle time, and where its clock starts", DOCS + "docs/explainers/measures/cycle-time.md"),
+      ("Setting up the tracker", DOCS + "skills/sloop-measures/references/setup.md")]),
+    ("teams", "Which teams work in this repository, and how does a pull request say which team it is from?",
+     [("Setting up the measures", DOCS + "skills/sloop-measures/references/setup.md")]),
+    ("release", "How does a change reach production, and what marks a version, a production deployment and a "
+                "release to customers?",
+     [("Time to version", DOCS + "docs/explainers/measures/time-to-version.md"),
+      ("Change lead time", DOCS + "docs/explainers/measures/change-lead-time.md"),
+      ("Time to customer", DOCS + "docs/explainers/measures/time-to-customer.md")]),
+    ("incidents", "Where is a failed deployment or an incident recorded?",
+     [("Change failure rate", DOCS + "docs/explainers/measures/change-failure-rate.md"),
+      ("Failed deployment recovery time", DOCS + "docs/explainers/measures/failed-deployment-recovery-time.md")]),
+    ("cadence", "When does a sprint start, and how many weeks does it last?",
+     [("Deployment frequency", DOCS + "docs/explainers/measures/deployment-frequency.md")]),
+    ("ceremony", "Which tier should a change run at by default (Guided, Standard, Lean), in which specification "
+                 "style (A requirements, B contracts), and who confirms obligations that the builders propose?",
+     [("Choosing the tier", DOCS + "docs/explainers/practices/S-method-01.md"),
+      ("Choosing the specification style", DOCS + "docs/explainers/practices/S-method-02.md"),
+      ("Why somebody else confirms the obligations", DOCS + "docs/explainers/practices/S-scaffold-02.md"),
+      ("The working practices a change runs", DOCS + "skills/sloop-practices/SKILL.md")]),
+    ("extras", "Install superpowers (needed for the working disciplines) and the ontology builder skills?",
+     [("superpowers, and what each of its skills does", SP + "#readme"),
+      ("Which S Loop discipline each superpowers skill runs", DOCS + "docs/explainers/README.md#the-working-practices"),
+      ("The ontology builder skills", DOCS + "ontology-skills/README.md")]),
+    ("measures", "Turn the measures on, keep them on their own branch or the default branch, and who reads them?",
+     [("The ten measures", DOCS + "docs/explainers/README.md#the-measures"),
+      ("The measures skill", DOCS + "skills/sloop-measures/SKILL.md"),
+      ("The dashboard", DOCS + "skills/sloop-measures/references/dashboard.md")]),
+]
+
+
+class Refusal(Exception):
+    """Setup cannot go ahead; the message says why and what to do."""
+
+
+def git(root: Path | None, *args: str) -> str:
+    command = ["git", *(["-C", str(root)] if root else []), *args]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise Refusal(f"git {args[0]} failed: {result.stderr.strip()[:200]}")
+    return result.stdout
+
+
+def quiet(root: Path, *args: str) -> str:
+    try:
+        return git(root, *args)
+    except Refusal:
+        return ""
+
+
+# --------------------------------------------------------------------------
+# Reading the repository before asking anything
+
+def detect(root: Path) -> dict[str, Any]:
+    found: dict[str, Any] = {}
+    url = quiet(root, "remote", "get-url", "origin").strip()
+    host = "none"
+    for name, pattern in (("github", r"github\.com[:/]"), ("gitlab", r"gitlab"), ("bitbucket", r"bitbucket"),
+                          ("azure-devops", r"dev\.azure\.com|visualstudio\.com")):
+        if url and re.search(pattern, url):
+            host = name
+            break
+    else:
+        host = "other" if url else "none"
+    found["host"] = host
+    head = quiet(root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").strip()
+    found["default_branch"] = head.split("/", 1)[1] if "/" in head else (
+        quiet(root, "branch", "--show-current").strip() or "main")
+    found["ci"] = [name for name, path in CI_FILES.items() if (root / path).exists()]
+    found["runtimes"] = [name for name, marks in RUNTIMES.items() if any((root / m).exists() for m in marks)]
+    found["skills_dir"] = ".claude/skills" if "claude-code" in found["runtimes"] else ".agents/skills"
+    found["constitution"] = next((c for c in CONSTITUTIONS if (root / c).exists()), "")
+    found["codeowners"] = next((c for c in ("CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS")
+                                if (root / c).exists()), "")
+    found["measures_installed"] = (root / "measures" / "config.json").exists()
+    found["configured"] = (root / CONFIG).exists()
+    return found
+
+
+def open_questions(found: dict[str, Any]) -> list[str]:
+    """Every question, each with what the repository already suggests."""
+    hints = {
+        "runtime": ", ".join(found["runtimes"]) or "none found",
+        "host": f"{found['host']}, default branch {found['default_branch']}",
+        "merge": f"CODEOWNERS at {found['codeowners']}" if found["codeowners"] else "",
+        "ci": ", ".join(found["ci"]) or "none found",
+        "ceremony": f"constitution at {found['constitution']}" if found["constitution"] else "no constitution yet",
+        "measures": "already installed" if found["measures_installed"] else "",
+    }
+    lines = []
+    for key, question, reading in QUESTIONS:
+        hint = hints.get(key)
+        line = question + (f" (the repository shows: {hint})" if hint else "")
+        line += "\n   Read first: " + "; ".join(f"[{label}]({url})" for label, url in reading)
+        lines.append(line)
+    return lines
+
+
+# --------------------------------------------------------------------------
+# Getting the S Loop skills
+
+def local_source() -> Path | None:
+    """The S Loop repository this script sits in, when it is a checkout."""
+    parents = Path(__file__).resolve().parents
+    root = parents[3] if len(parents) > 3 else None
+    return root if root and (root / "skills" / "sloop-method" / "SKILL.md").exists() else None
+
+
+def fetch(ref: str, into: Path) -> Path:
+    """Download the S Loop at `ref` and unpack its skills and ontology builder skills."""
+    url = ARCHIVE.format(repo=REPOSITORY, ref=ref)
+    try:
+        with urllib.request.urlopen(url, timeout=120) as response:
+            data = response.read()
+    except OSError as error:
+        raise Refusal(f"could not download {url}: {error}. Pass --source with a clone of the S Loop.") from None
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        for member in archive.getmembers():
+            parts = PurePosixPath(member.name).parts
+            if len(parts) < 3 or parts[1] not in ("skills", "ontology-skills"):
+                continue
+            if ".." in parts or member.issym() or member.islnk() or not (member.isfile() or member.isdir()):
+                continue
+            target = into.joinpath(*parts[1:])
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source = archive.extractfile(member)
+            if source is not None:
+                target.write_bytes(source.read())
+    if not (into / "skills" / "sloop-method" / "SKILL.md").exists():
+        raise Refusal(f"the download from {url} holds no S Loop skills")
+    return into
+
+
+def sloop_skills(source: Path) -> list[Path]:
+    return sorted(p.parent for p in (source / "skills").glob("sloop-*/SKILL.md"))
+
+
+def ontology_skills(source: Path) -> list[Path]:
+    return sorted(p.parent for p in (source / "ontology-skills").glob("*/SKILL.md"))
+
+
+def copy_skill(source: Path, target: Path) -> None:
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(source, target, ignore=lambda _, names: [n for n in names if n in LEFT_OUT])
+
+
+# --------------------------------------------------------------------------
+# superpowers, always at its latest release
+
+def latest_superpowers(repository: str = "") -> str:
+    repository = repository or SUPERPOWERS
+    best: tuple[tuple[int, ...], str] | None = None
+    for line in git(None, "ls-remote", "--tags", repository).splitlines():
+        name = line.split("\t")[1].removeprefix("refs/tags/")
+        match = RELEASE_TAG.match(name)
+        if match:
+            key = tuple(int(p) for p in match.groups())
+            if best is None or key > best[0]:
+                best = (key, name)
+    if best is None:
+        raise Refusal(f"{repository} has no release tag of the form vX.Y.Z")
+    return best[1]
+
+
+def copy_superpowers(target: Path, repository: str = "") -> tuple[str, list[str]]:
+    repository = repository or SUPERPOWERS
+    tag = latest_superpowers(repository)
+    with tempfile.TemporaryDirectory() as work:
+        tree = Path(work) / "superpowers"
+        git(None, "clone", "--quiet", "--depth", "1", "--branch", tag, repository, str(tree))
+        names = sorted(p.parent.name for p in (tree / "skills").glob("*/SKILL.md"))
+        for name in names:
+            copy_skill(tree / "skills" / name, target / name)
+            if (tree / "LICENSE").exists() and not (target / name / "LICENSE").exists():
+                shutil.copy2(tree / "LICENSE", target / name / "LICENSE")
+    return tag, names
+
+
+def enable_superpowers_plugin(root: Path) -> Path:
+    """Add the superpowers marketplace and plugin to the project's Claude Code settings,
+    keeping everything else in them. Claude Code then keeps the plugin at its latest release."""
+    path = root / ".claude" / "settings.json"
+    settings: dict[str, Any] = {}
+    if path.exists():
+        try:
+            settings = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as error:
+            raise Refusal(f"{path} is not valid JSON ({error}); fix it, then run setup again") from None
+    settings.setdefault("extraKnownMarketplaces", {})["superpowers-marketplace"] = SUPERPOWERS_MARKETPLACE
+    settings.setdefault("enabledPlugins", {})[SUPERPOWERS_PLUGIN] = True
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+# --------------------------------------------------------------------------
+# Installing
+
+def repo_root(target: str) -> Path:
+    path = Path(target).resolve()
+    top = quiet(path, "rev-parse", "--show-toplevel").strip() if path.is_dir() else ""
+    if not top:
+        raise Refusal(f"{path} is not a git repository; run setup inside the repository the team works in")
+    return Path(top)
+
+
+def answers(args: argparse.Namespace, found: dict[str, Any], superpowers: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "schema": "1.0.0",
+        "runtimes": args.runtime or found["runtimes"] or ["other"],
+        "skills_dir": args.skills_dir or found["skills_dir"],
+        "host": {"kind": args.host or found["host"], "default_branch": args.default_branch or found["default_branch"]},
+        "merge": {"who": args.merger, "required_checks": args.required_check},
+        "ci": {"kind": args.ci or (found["ci"][0] if found["ci"] else "none"), "obligation_checks": args.obligation_check},
+        "tracker": {"kind": args.tracker, "browse_url": args.browse_url},
+        "teams": {"names": args.team, "marked_by": args.team_marker},
+        "release": {"route": args.release_route},
+        "incidents": {"source": args.incidents},
+        "ceremony": {"tier": args.tier, "style": args.style, "constitution": args.constitution or found["constitution"],
+                     "confirmer": args.confirmer},
+        "superpowers": superpowers,
+        "ontology_skills": args.ontology_skills,
+        "measures": {"on": not args.no_measures, "store": "default-branch" if args.store_on_default_branch else "measures",
+                     "readers": args.reader},
+    }
+
+
+def validate(args: argparse.Namespace) -> None:
+    if args.tier not in TIERS:
+        raise Refusal(f"--tier must be one of {', '.join(TIERS)}")
+    if args.style not in STYLES:
+        raise Refusal("--style must be A (requirements and criteria) or B (contracts)")
+    if args.browse_url and not re.match(r"^https://\S*\{(key|number)\}\S*$", args.browse_url):
+        raise Refusal("--browse-url must start with https:// and hold {key} or {number} where the ticket goes")
+    if not args.confirmer:
+        raise Refusal("--confirmer is needed: the person who confirms the obligations the builders propose "
+                      "(S Loop never lets the builder confirm their own)")
+
+
+def measures_command(skills_dir: str, args: argparse.Namespace) -> str:
+    parts = ["python3", f"{skills_dir}/sloop-measures-install/scripts/install.py", "--plan"]
+    if args.store_on_default_branch:
+        parts.append("--store-on-default-branch")
+    if args.browse_url:
+        parts += ["--browse-url", f"'{args.browse_url}'"]
+    for check in args.obligation_check:
+        parts += ["--obligation-check", check]
+    return " ".join(parts)
+
+
+def install(args: argparse.Namespace) -> list[str]:
+    root = repo_root(args.target)
+    found = detect(root)
+    if args.plan:
+        lines = [f"Repository: {root}", json.dumps(found, indent=2, sort_keys=True), "", "Questions to ask:"]
+        lines += [f"{n}. {q}" for n, q in enumerate(open_questions(found), 1)]
+        lines.append("")
+        lines.append("Nothing was changed.")
+        return lines
+    validate(args)
+    skills_dir = root / (args.skills_dir or found["skills_dir"])
+    report = []
+
+    with tempfile.TemporaryDirectory() as work:
+        source = Path(args.source).resolve() if args.source else local_source() or fetch(args.ref, Path(work))
+        installed = sloop_skills(source)
+        if not installed:
+            raise Refusal(f"{source} holds no S Loop skills under skills/")
+        for skill in installed:
+            copy_skill(skill, skills_dir / skill.name)
+        report.append(f"Installed {len(installed)} S Loop skills in {skills_dir}: "
+                      + ", ".join(s.name for s in installed))
+        if args.ontology_skills:
+            extra = ontology_skills(source)
+            for skill in extra:
+                copy_skill(skill, skills_dir / skill.name)
+            report.append(f"Installed {len(extra)} ontology builder skills in {skills_dir}")
+
+    runtimes = args.runtime or found["runtimes"]
+    mode = args.superpowers or ("plugin" if runtimes == ["claude-code"] else "copy")
+    superpowers: dict[str, Any] = {"mode": mode}
+    if mode == "plugin":
+        path = enable_superpowers_plugin(root)
+        report.append(f"Enabled the superpowers plugin in {path}; Claude Code keeps it at its latest release")
+    elif mode == "copy":
+        tag, names = copy_superpowers(skills_dir, args.superpowers_repository)
+        superpowers["version"] = tag
+        report.append(f"Installed superpowers {tag}, {len(names)} skills, in {skills_dir}; "
+                      "run setup again to take a newer release")
+    else:
+        report.append("superpowers left out: the steps name its skills, so the working disciplines will not run "
+                      "until it is installed")
+
+    config = root / CONFIG
+    if config.exists() and not args.force:
+        report.append(f"Kept the team's answers in {config}; pass --force to replace them")
+    else:
+        config.write_text(json.dumps(answers(args, found, superpowers), indent=2) + "\n", encoding="utf-8")
+        report.append(f"Wrote the team's answers to {config}")
+
+    if not args.no_measures:
+        report.append("Next, set up the measures with the answers given: "
+                      + measures_command(args.skills_dir or found["skills_dir"], args))
+    report.append("Nothing was committed or pushed; review the changes and commit them.")
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--target", default=".", help="the repository to set up (default: here)")
+    parser.add_argument("--plan", action="store_true", help="show what the repository shows and the questions; change nothing")
+    parser.add_argument("--source", help="a clone of the S Loop to install from")
+    parser.add_argument("--ref", default="main", help="the S Loop release or branch to download (default: main)")
+    parser.add_argument("--skills-dir", help="where the agent reads skills (default: detected)")
+    parser.add_argument("--runtime", action="append", default=[], help="an agent the team uses; repeat")
+    parser.add_argument("--host", help="where the code is hosted")
+    parser.add_argument("--default-branch")
+    parser.add_argument("--merger", default="", help="who may merge to the default branch")
+    parser.add_argument("--required-check", action="append", default=[], help="a check that must pass to merge; repeat")
+    parser.add_argument("--ci", help="the CI system")
+    parser.add_argument("--obligation-check", action="append", default=[], help="a CI check that encodes an obligation")
+    parser.add_argument("--tracker", default="none", help="where stories and features are kept")
+    parser.add_argument("--browse-url", default="", help="the address that opens a ticket, with {key}")
+    parser.add_argument("--team", action="append", default=[], help="a team that works in the repository; repeat")
+    parser.add_argument("--team-marker", default="label", help="how a pull request names its team: label, codeowners, branch or title")
+    parser.add_argument("--release-route", default="", help="how a change reaches production, in the team's words")
+    parser.add_argument("--incidents", default="none", help="where failed deployments and incidents are recorded")
+    parser.add_argument("--tier", default="standard", help="the default tier: guided, standard or lean")
+    parser.add_argument("--style", default="A", help="the default specification style: A or B")
+    parser.add_argument("--constitution", help="the constitution's path, if not detected")
+    parser.add_argument("--confirmer", default="", help="who confirms the obligations the builders propose")
+    parser.add_argument("--superpowers", choices=("plugin", "copy", "none"),
+                        help="plugin for Claude Code, copy for any other agent (default: chosen from the runtimes)")
+    parser.add_argument("--superpowers-repository", default="", help=argparse.SUPPRESS)
+    parser.add_argument("--ontology-skills", action="store_true", help="also install the ontology builder skills")
+    parser.add_argument("--no-measures", action="store_true", help="leave the measures out")
+    parser.add_argument("--store-on-default-branch", action="store_true", help="keep the measures on the default branch")
+    parser.add_argument("--reader", action="append", default=[], help="who reads the measures; repeat")
+    parser.add_argument("--force", action="store_true", help="replace sloop.json if it exists")
+    args = parser.parse_args(argv)
+    try:
+        for line in install(args):
+            print(line)
+    except Refusal as refusal:
+        print(f"Setup refused: {refusal}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -751,6 +751,9 @@ sloop:S-scope-04 a sloop:Move ; arc:typeName "move" ; sloop:moveId "S-scope-04" 
 sloop:S-scope-05 a sloop:Move ; arc:typeName "move" ; sloop:moveId "S-scope-05" ; sloop:statedBy sloop:sloop-scope ;
     rdfs:label "Before a question is asked the existing material is read, each question asked would change the hypothesis, and the hypothesis is played back and confirmed in the requester's words." .
 
+sloop:sloop-setup a sloop:Skill ; arc:typeName "skill" ;
+    rdfs:label "sloop-setup" ; sloop:skillName "sloop-setup" .
+
 sloop:sloop-ship a sloop:Skill ; arc:typeName "skill" ;
     rdfs:label "sloop-ship" ; sloop:skillName "sloop-ship" ;
     sloop:governs sloop:Ship .

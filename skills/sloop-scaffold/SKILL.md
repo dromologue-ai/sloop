@@ -13,7 +13,7 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.5.1"
+  version: "3.0.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.6.0"
@@ -343,40 +343,31 @@ moves are S-practices-03 and S-practices-04 in
 ### Writing the plan
 
 This is the working discipline of the plan, and S-scaffold-08's gate reads its
-result.
+result. Where more than one way of building is plausible, the approaches are
+compared with `superpowers:brainstorming` first; the plan itself is written with
+`superpowers:writing-plans`. S Loop adds four things.
 
-**Compare the approaches first.** Come up with several real ways of building the
-change and drop the weak ones, including any that work against the hypothesis
-and any the existing system rules out. Sketch the two or three that remain
-concretely enough to picture, with what each costs, and recommend one. Where
-there is genuinely one sensible way, say so and say why the others do not fit.
+**It is saved as `plan.md`.** The plan lives where the loop's artefacts live
+(see [`../sloop-method/references/files.md`](../sloop-method/references/files.md)),
+not where the superpowers skill would put it, and execution waits for Specify:
+the plan is not handed to an executor at this step.
 
-**Map the files before the tasks.** Say which files are created or changed and
-what each is responsible for. Give each unit one clear purpose and a stated
-interface; files that change together live together; and in an existing system
-follow its patterns rather than restructuring it unasked. Where the change
-touches a migration left half done, the plan either finishes it or records which
-pattern is current, because two patterns side by side are read as two equal
-choices. This is where the decomposition Specify writes is decided.
+**The global constraints come from the obligations.** The project-wide
+requirements, such as version floors, naming rules and platform limits, go at
+the head of the plan, one line each, with exact values copied from the
+constitution or the obligations. Every task inherits them.
 
-**State the global constraints once.** The project-wide requirements, such as
-version floors, naming rules and platform limits, go at the head of the plan,
-one line each, with exact values copied from the constitution or the
-obligations. Every task inherits them.
+**Finish or name a half-done migration.** Where the change touches a migration
+left half done, the plan either finishes it or records which pattern is current,
+because two patterns side by side are read as two equal choices.
 
-**Review it yourself before handing it on.** Read the Scope artefact again with
-fresh eyes and check four things: that every part of it has a task; that no line
-decides nothing and no step carries a body the signature and test already
-determine; that a function, a field or a file has the same name in every task
-that uses it; and that the plan is in proportion to the change. Fix what you find
-in place and date the review.
-
-**Have a second reader check it where a wrong plan is costly.** In Guided, and
-wherever a wrong plan would cost more than a day, a reader who did not write it,
-a colleague or a separate agent or model working from a fresh start, reviews the
-plan against the system as it actually is. The reader adds findings beside the
-parts they concern and does not rewrite the author's plan, so both readings stay
-visible; the author answers each before Specify starts.
+**A second reader where a wrong plan is costly.** In Guided, and wherever a
+wrong plan would cost more than a day, a reader who did not write it reviews the
+plan against the system as it actually is, with
+`superpowers:requesting-code-review` pointed at the plan. The reader adds
+findings beside the parts they concern and does not rewrite the plan, so both
+readings stay visible; the author answers each, with
+`superpowers:receiving-code-review`, before Specify starts.
 
 *Tier note:* Lean, the plan may be a few lines and the applying set may be
 short, but the set is still selected from the constitution and confirmed by

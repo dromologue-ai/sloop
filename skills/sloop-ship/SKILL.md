@@ -14,7 +14,7 @@ description: >
   change. The loop as a whole is in the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.8.0"
+  version: "3.0.0"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.6.0"
@@ -311,35 +311,22 @@ miss. The working disciplines below are how the implementation is done.
 
 ## The working disciplines of implementation
 
-**Test first.** For each step of a task: write one small test of one behaviour,
-with a name that says what it shows and real code rather than a mock wherever a
-mock is avoidable. Run it and watch it fail. It must fail, not error, and fail
-because the behaviour is missing; a test that passes at once is testing what
-already exists, and is fixed before anything else. Write the least code that
-makes it pass, with no option or feature the test does not ask for. Run it
-again, then run the project's whole suite, not only the new test: a failure
-anywhere in that run goes into the record by name, whoever caused it. Only then
-tidy names and remove duplication, keeping every test green and adding no
-behaviour. Code written before its test is set aside and written again from the
-test. The exceptions, a throwaway spike, generated code and configuration, are
-agreed with the person who confirmed the obligations, and a spike that is kept
-comes back through Specify as a change of its own.
+Each discipline here is run by a superpowers skill. S Loop decides when each
+runs and which gate reads what it produced; the superpowers skill says how the
+work is done. Where a superpowers skill names a file to write or a skill to run
+next, this step's artefacts and the loop's order win.
 
-**Root cause before the fix.** When a test fails, a build breaks or the system
-does something unexpected, work in four phases and finish each before the next.
-First, read the whole error, reproduce the failure reliably, look at what
-changed recently, and where the system has several parts, record what enters
-and leaves each boundary to find the part where it breaks; trace a bad value
-back to where it came from and fix it there. Second, find similar code that
-works and list every difference between it and what is broken. Third, state one
-hypothesis, "X causes this because Y", and test it with the smallest change,
-one variable at a time; where it fails, form a new hypothesis rather than
-stacking a second change on the first, and where you do not understand
-something, say so. Fourth, write the failing test that reproduces the fault, make
-one change at the root cause, with nothing else improved alongside it, and run
-the suite. Where three fixes have each failed, or each fix exposes a new problem
-somewhere else, stop: the design is in question, and the plan is reopened with
-the confirmer before a fourth attempt.
+| Discipline | Run by | What S Loop adds |
+|---|---|---|
+| Working in isolation | `superpowers:using-git-worktrees` | One change per workspace, as one change is in flight per run |
+| Test first | `superpowers:test-driven-development` | The test cites its criterion with a `SPEC:` marker; the exceptions (a throwaway spike, generated code, configuration) are agreed with the person who confirmed the obligations, and a spike that is kept comes back through Specify as a change of its own; a failure anywhere in the whole suite goes into the record by name, whoever caused it |
+| Root cause before the fix | `superpowers:systematic-debugging` | Where three fixes have failed, the plan is reopened with the confirmer before a fourth |
+| Fresh context, and starting again | `superpowers:subagent-driven-development`, `superpowers:executing-plans`, `superpowers:dispatching-parallel-agents` | Each agent is briefed from `plan.md` and the specification, never from an earlier conversation, and leaves a handover before its context is reset |
+| Review by somebody who did not build it | `superpowers:requesting-code-review`, `superpowers:receiving-code-review` | Always once before release; the reviewer gets the specification, the plan and the range of commits, never the builder's working history; a finding that recurs across reviews becomes a check in the harness |
+| Evidence before claims | `superpowers:verification-before-completion` | A claim that the requirements are met is each criterion checked off against the specification, not the suite going green; a feature is used end to end through the surface a person meets |
+| Finishing | `superpowers:finishing-a-development-branch` | The whole suite runs green on the integrated result before the release step; work never committed is deleted only on the word of its owner |
+
+Two disciplines are S Loop's own and are written here.
 
 **Calls recorded, not stalls.** Once the plan is running, a conflict, an
 ambiguity or a defect in the plan is decided rather than left waiting for a
@@ -352,58 +339,10 @@ action that cannot be undone, an action that bears on security, an effect
 outside the change's own workspace that the team's norms say is asked about
 first, and a plan so broken that every way forward is a guess.
 
-**Review by somebody who did not build it.** Before release, and after any
-large task where the plan calls for it, the change goes to a reviewer, a person
-or a separate agent working from a fresh start. Give them the specification, the
-plan, the range of commits and a short account of what was built, never the
-builder's working history, so they read the work and not the reasoning behind
-it. Findings come back graded: the highest severity is fixed before going on,
-the middle before release, and the lowest is recorded for later. Receiving a
-finding is technical work, not courtesy. Read all of them before acting; where
-any is unclear, ask about it before implementing the others, because findings
-are often related. Check each against the system as it is: does it hold here,
-does it break something that works, is there a reason for the current code?
-Where a reviewer asks for something nothing uses, ask whether it is wanted
-before building it. Where a finding is wrong, answer with the evidence, a test or
-the code, and where it is right, fix it and say what changed. Agreement offered
-before checking is not an answer. Fix one finding at a time and run the tests
-after each. A finding that recurs across reviews is turned into a check in the
-harness, so the next review does not have to find it again.
-
-**Evidence before claims.** Before saying that anything passes, is fixed or is
-done, identify the command that would show it, run it in full after the last
-change, read the whole output and its exit code, and say what it shows. A claim
-that the tests pass needs the suite's output with no failures; that the build
-works, the build's own exit; that a fault is fixed, the original symptom
-tested again; that a regression test works, the test seen to fail with the fix
-taken out and pass with it restored; that the requirements are met, each
-criterion checked off against the specification, not the suite going green;
-that a delegated task is complete, its diff and its checks, not its report; that
-a feature works, the feature used end to end through the surface a person
-meets, a page, a command or an interface, not only its unit tests.
-Words such as "should", "probably" and "seems to" in a claim mean the check has
-not been run.
-
-**Fresh context, and starting again.** Work done by an agent degrades as its
-working context fills with searches, dead ends and corrections. Start each
-change in a fresh context, briefed from the plan and the specification rather
-than from a previous conversation. Hand a wide search or a long investigation to
-a separate worker and keep only its conclusion. When an attempt has failed, go
-back to the point before it and start again with what was learned, rather than
-piling corrections on top of the failed attempt. Where a fix works but is
-awkward, write it again cleanly now that the problem is understood, test first,
-before moving on. Before a context is reset, write a short handover for whoever
-continues: what was done, what was decided, and what is next.
-
 **Small, and committed as it goes.** A change kept small is easier to review and
 to undo. Commit when each task's checks go green, with a message that names the
-task, so the history reads as the plan did.
-
-**Finishing.** Before the change is integrated, the whole suite runs green on
-the integrated result, not only on the branch it was built on; where it fails
-there, the integration is held and the failure is treated as above. Work that
-was never committed exists nowhere else, and it is deleted only on the word of
-the person who owns it.
+task, so the history reads as the plan did, and update the measures after each
+commit.
 
 *Tier note:* Lean, the verdict may be two lines in the release record, but it is
 read from signal and it is written down. Guided, the checklist is generated and

@@ -11,7 +11,7 @@ claim of passing, fixed or done in the release record cites the command that
 shows it and its output, run after the last change it covers. A delegated piece
 of work is accepted on its diff and its checks, not on its report. This is the
 record of [evidence before
-claims](../working-practices/evidence-before-claims.md), one of the three
+claims](https://github.com/obra/superpowers/tree/main/skills/verification-before-completion), one of the three
 practices no change may switch off.
 
 ## Without it

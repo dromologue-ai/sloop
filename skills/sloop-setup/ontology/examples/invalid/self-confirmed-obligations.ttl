@@ -1,0 +1,15 @@
+# Planted fault: the pod that proposed the change's obligations also confirmed them, so the set marks itself.
+@prefix sloop: <https://dromologue.ai/ns/sloop#> .
+@prefix so: <https://skill-ontology.ai/ns#> .
+@prefix ex: <https://example.org/records/> .
+
+ex:it so:breaks sloop:ChangeRule .
+
+ex:it a sloop:Change ;
+    sloop:hypothesis "Members will renew online if reminded a week before." ;
+    sloop:killCondition "Online renewals do not rise within a month." ;
+    sloop:specificationStyle sloop:StyleA ;
+    sloop:tier sloop:Standard ;
+    sloop:proposedBy ex:pod ;
+    sloop:confirmedBy ex:pod .
+ex:pod a sloop:Proposer , sloop:Confirmer .

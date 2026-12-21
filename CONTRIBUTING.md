@@ -23,24 +23,45 @@ or removes a move. Move identifiers such as `S-scope-03` are never renumbered; a
 retired move keeps its number with a dated note.
 
 Each skill must stand on its own: a step copied alone has to arrive with its
-templates and working disciplines, so put a template in the `references/` of
-the step that produces it. Nothing in a skill should depend on one model,
-vendor or agent tool.
+templates, so put a template in the `references/` of the step that produces
+it. The working disciplines are the exception, because they are not ours: a
+step names the superpowers skill that runs each one and adds only what the
+loop needs around it. Do not write a superpowers discipline out in a skill, and
+do not copy superpowers text into this repository.
 
-Two skills carry code. The measures script lives in
-`skills/sloop-measures/scripts/` and the installer in
-`skills/sloop-measures-install/scripts/`. A change to either keeps to the
+Three skills carry code. The measures script lives in
+`skills/sloop-measures/scripts/`, the installer in
+`skills/sloop-measures-install/scripts/` and the setup script in
+`skills/sloop-setup/scripts/`. A change to any of them keeps to the
 Python standard library, adds or changes a test bound by a `SPEC:` marker to an
 acceptance criterion (in `references/definitions.md` for the measures, and in
-the installer's `SKILL.md`), and passes its tests:
+the installer's and the setup skill's `SKILL.md`), and passes its tests:
 
 ```sh
 python3 -m unittest discover -s skills/sloop-measures/scripts/tests
 python3 -m unittest discover -s skills/sloop-measures-install/scripts/tests
+python3 -m unittest discover -s skills/sloop-setup/scripts/tests
 ```
 
-The repository's CI runs both on every pull request. A change to a measure's
+The repository's CI runs all three on every pull request. A change to a measure's
 definition raises that definition's version as well as the skill's.
+
+## superpowers
+
+The S Loop wraps the [superpowers](https://github.com/obra/superpowers) skills
+and holds no copy of them. `superpowers.lock.json` records the release the
+S Loop was last checked against and the skills that release holds. A skill is
+named in the S Loop's text as `superpowers:<skill>`. CI fails if any name is not
+in the locked release (`python3 tools/superpowers.py --check`) or if a newer
+release is out (`--latest`). When it is, run
+
+```sh
+python3 tools/superpowers.py --update
+```
+
+read the release's notes for anything that changes how a step wraps a skill,
+and commit the lock with whatever the steps need. A change superpowers needs is
+asked of its maintainers, not worked around here.
 
 ## The ontology builder skills
 

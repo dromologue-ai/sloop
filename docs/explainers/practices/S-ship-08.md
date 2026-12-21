@@ -13,7 +13,7 @@ because Y", a test that fails before the fix and passes after, and one change
 per fix. Where three fixes in a row have failed, the fault is usually in the
 design, and the plan is reopened with the confirmer rather than a fourth fix
 attempted. This is the record of [root cause before the
-fix](../working-practices/root-cause-before-the-fix.md), one of the three
+fix](https://github.com/obra/superpowers/tree/main/skills/systematic-debugging), one of the three
 practices no change may switch off.
 
 ## Without it

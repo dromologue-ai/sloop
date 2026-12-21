@@ -32,8 +32,8 @@ read off the plan.
 
 Across changes none of the ten measures lists this move as evidence. The gate
 is the reading. This move holds the working practices of [approaches
-compared](../working-practices/approaches-compared.md) and, where the selection
+compared](https://github.com/obra/superpowers/tree/main/skills/brainstorming) and, where the selection
 calls for one, the [second reader of the
-plan](../working-practices/second-reader-of-the-plan.md).
+plan](https://github.com/obra/superpowers/tree/main/skills/requesting-code-review).
 
 Source: [sloop-scaffold](../../../skills/sloop-scaffold/SKILL.md), principle 6.

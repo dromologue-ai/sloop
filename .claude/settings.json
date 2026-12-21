@@ -1,4 +1,15 @@
 {
+  "extraKnownMarketplaces": {
+    "superpowers-marketplace": {
+      "source": {
+        "source": "github",
+        "repo": "obra/superpowers-marketplace"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "superpowers@superpowers-marketplace": true
+  },
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +19,11 @@
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/ontology_skills.py\" --if-online",
             "timeout": 120
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/superpowers.py\" --if-online",
+            "timeout": 60
           }
         ]
       }
