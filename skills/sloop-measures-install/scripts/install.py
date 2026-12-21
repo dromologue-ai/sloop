@@ -240,6 +240,52 @@ def workflow_text(skill: Path, script: str, release_workflows: list[str] | None 
     return text
 
 
+DOCS = "https://github.com/dromologue-ai/sloop/blob/main/"
+SECRETS = DOCS + "skills/sloop-measures/references/setup.md#no-stored-secret-within-reach-of-a-branch"
+
+
+def security_lines(root: Path, tracker: str, ci: str, old_job: bool = False) -> list[str]:
+    """The security guidance the person is told at every install, in full."""
+    branch = default_branch(root)
+    lines = ["Security, to explain to the person and settle before the job first runs:"]
+    if old_job:
+        lines += [
+            f"  WARNING: {WORKFLOW} here was written before S Loop 3.4.0 and hands its secrets to a run on any",
+            "  branch, where anyone who can push a branch can read them. Run this installer again with --force to",
+            "  write the job afresh, move the secrets to the environment below, and replace the tracker's token.",
+        ]
+    if ci == "github":
+        lines += [
+            f"  Only the job on {branch} is handed a stored secret, from the environment {ENVIRONMENT}. The job for",
+            "  every other ref is handed none. Never add a secret to it, and never use pull_request_target.",
+        ]
+    if tracker == "jira" and ci == "github":
+        lines += [
+            f"  Keep the Jira credentials where no branch can read them. Create the environment {ENVIRONMENT},",
+            f"  restricted to {branch}, then add JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN (a read-only service",
+            "  account) as secrets of that environment, never as repository or organisation secrets:",
+            f"    gh api -X PUT repos/{{owner}}/{{repo}}/environments/{ENVIRONMENT} --input - <<< "
+            '\'{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}\'',
+            f"    gh api -X POST repos/{{owner}}/{{repo}}/environments/{ENVIRONMENT}/deployment-branch-policies "
+            f"-f name={branch} -f type=branch",
+            f"    gh secret set JIRA_API_TOKEN --env {ENVIRONMENT}   (and JIRA_BASE_URL, JIRA_EMAIL)",
+            "  A repository secret is given to any workflow on any branch, so anyone who can push a branch can read it.",
+            "  Delete any repository secret of the same name, and replace a token that was ever kept as one.",
+        ]
+    elif tracker == "jira":
+        lines += [
+            "  Keep the Jira credentials (a read-only service account) in a protected variable given to the",
+            f"  default branch alone, and run collect --no-secrets on every other branch.",
+        ]
+    lines += [
+        f"  Protect {branch} with a required review, so the script the trusted job runs has been read by a second",
+        "  person. Keep the actions pinned to commits, with an update bot to move the pins.",
+        f"  The whole rule, with the reasons: {SECRETS}",
+        f"  What the S Loop holds to and relies on, and how to report a fault: {DOCS}SECURITY.md",
+    ]
+    return lines
+
+
 def measures(root: Path, script: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(script), "--root", str(root), *args],
@@ -419,7 +465,9 @@ def install(args: argparse.Namespace) -> list[str]:
                     + ". Tags stay the source; switch to recorded deployments with --deployments recorded.")
     plan = [line for line in plan if line]
     if args.plan:
-        return ["Plan, nothing changed:"] + ["  " + line for line in plan]
+        job = root / WORKFLOW
+        stale = job.exists() and "sloop-measures-branch" not in job.read_text(encoding="utf-8", errors="ignore")
+        return ["Plan, nothing changed:"] + ["  " + line for line in plan] + security_lines(root, tracker, ci, stale)
 
     done = ["Installed the S Loop measures:"] + ["  " + line for line in plan]
     with tempfile.TemporaryDirectory(prefix="sloop-measures-install-") as tmp:
@@ -470,9 +518,11 @@ def install(args: argparse.Namespace) -> list[str]:
     if "already exists" in result.stdout:
         done.append("  measures/config.json already exists and was left as it is (use --force to replace it).")
 
+    old_job = False
     if ci == "github":
         workflow = root / WORKFLOW
         if workflow.exists() and not args.force:
+            old_job = "sloop-measures-branch" not in workflow.read_text(encoding="utf-8", errors="ignore")
             done.append(f"  {WORKFLOW} already exists and was left as it is (use --force to replace it).")
         else:
             workflow.parent.mkdir(parents=True, exist_ok=True)
@@ -490,19 +540,7 @@ def install(args: argparse.Namespace) -> list[str]:
         "  Once merged, the nightly job keeps one shared measures file, and the dashboard page beside it, "
         + ("on the default branch." if args.store_on_default_branch else "on the measures branch."),
     ]
-    if tracker == "jira":
-        branch = default_branch(root)
-        done += [
-            f"  Keep the Jira credentials where no branch can read them. Create the environment {ENVIRONMENT},",
-            f"  restricted to {branch}, then add JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN (a read-only service",
-            "  account) as secrets of that environment, never as repository or organisation secrets:",
-            f"    gh api -X PUT repos/{{owner}}/{{repo}}/environments/{ENVIRONMENT} --input - <<< "
-            '\'{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}\'',
-            f"    gh api -X POST repos/{{owner}}/{{repo}}/environments/{ENVIRONMENT}/deployment-branch-policies "
-            f"-f name={branch} -f type=branch",
-            f"    gh secret set JIRA_API_TOKEN --env {ENVIRONMENT}   (and JIRA_BASE_URL, JIRA_EMAIL)",
-            "  A repository secret is given to any workflow on any branch, so anyone who can push a branch can read it.",
-        ]
+    done += security_lines(root, tracker, ci, old_job)
     if tracker in ("github", "pull_requests") and ci != "github":
         done.append("  Give the nightly collection a GITHUB_TOKEN that can read the repository's issues.")
     return done

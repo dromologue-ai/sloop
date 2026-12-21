@@ -111,7 +111,51 @@ QUESTIONS = [
       ("The three pages, and who each is for",
        DOCS + "skills/sloop-measures/references/dashboard.md#the-ledger-on-the-page"),
       ("What is kept about a person, and what is not", DOCS + "skills/sloop-measures/references/setup.md#privacy")]),
+    ("security", "Who owns the repository's security settings, is the default branch protected by review, and "
+                 "where will stored credentials be kept?",
+     [("What the S Loop holds to on security, and what it relies on", DOCS + "SECURITY.md"),
+      ("No stored secret within reach of a branch",
+       DOCS + "skills/sloop-measures/references/setup.md#no-stored-secret-within-reach-of-a-branch"),
+      ("The secrets the measures read", DOCS + "skills/sloop-measures/references/setup.md#secrets")]),
 ]
+SECRETS = DOCS + "skills/sloop-measures/references/setup.md#no-stored-secret-within-reach-of-a-branch"
+OLD_JOB = Path(".github") / "workflows" / "measures.yml"
+
+
+def security_lines(root: Path, found: dict[str, Any], args: argparse.Namespace) -> list[str]:
+    """The security guidance, said in full at every setup: what the S Loop does
+    by itself, and what only the repository's owner can do. The agent reads
+    every line of it to the person; none is left for them to find later."""
+    branch = args.default_branch or found["default_branch"] or "main"
+    owner = getattr(args, "security_owner", "") or "the repository's owner"
+    lines = [
+        f"Security, to explain to the person and settle before the first run (owner: {owner}):",
+        f"  1. Keep every stored credential (a Jira or Confluence token) as a secret of the GitHub environment "
+        f"sloop-measures, restricted to {branch}, and never as a repository or organisation secret. A push to any "
+        "branch runs that branch's copy of a workflow, so a repository secret can be read by anyone who can push "
+        f"a branch. The two commands: [No stored secret within reach of a branch]({SECRETS}).",
+        "  2. Replace any tracker token that was ever kept as a repository secret while the measures job from "
+        f"S Loop 3.3.0 or earlier was installed. It must be treated as read. [Why, and how]({SECRETS}).",
+        "  3. Where the measures job was installed from S Loop 3.3.0 or earlier, write it again: run the measures "
+        "installer with --force, then review and merge the new .github/workflows/measures.yml. "
+        f"[The measures installer]({DOCS}skills/sloop-measures-install/SKILL.md).",
+        f"  4. Protect {branch}: require a review by somebody who did not build the change, and the enforced checks, "
+        "before a merge. The job that is handed secrets runs the script as it stands on that branch, so review "
+        f"there is what keeps it honest. [Review by somebody who did not build it]({DOCS}docs/explainers/practices/S-ship-09.md).",
+        "  5. Read the tracker with a service account that can read the named projects and nothing else, and "
+        f"replace its token on a schedule. Keep the publishing credential apart from it. [The secrets the measures read]({DOCS}skills/sloop-measures/references/setup.md#secrets).",
+        "  6. Never add a secret to the job that runs on branches, never switch a job to pull_request_target, and "
+        "never weaken either to make a run pass. Keep every action pinned to a commit, with an update bot to move "
+        f"the pins. [What the S Loop holds to]({DOCS}SECURITY.md).",
+        "  7. Setup commits and pushes nothing. Every file it wrote, the workflow included, goes through the "
+        "team's own review before it runs.",
+        f"  8. Report a suspected vulnerability in the S Loop privately, not in a public issue. [How to report]({DOCS}SECURITY.md#reporting-a-fault).",
+    ]
+    job = root / OLD_JOB
+    if job.exists() and "sloop-measures-branch" not in job.read_text(encoding="utf-8", errors="ignore"):
+        lines.append(f"  WARNING: {OLD_JOB} here was written before S Loop 3.4.0 and hands its secrets to a run on any "
+                     "branch. Do items 1, 2 and 3 now.")
+    return lines
 
 
 class Refusal(Exception):
@@ -171,6 +215,8 @@ def open_questions(found: dict[str, Any]) -> list[str]:
         "ci": ", ".join(found["ci"]) or "none found",
         "ceremony": f"constitution at {found['constitution']}" if found["constitution"] else "no constitution yet",
         "measures": "already installed" if found["measures_installed"] else "",
+        "security": (f"CODEOWNERS at {found['codeowners']}" if found["codeowners"] else "no CODEOWNERS file")
+                    + "; branch protection and secrets are settings the repository does not show, so ask",
     }
     lines = []
     for key, question, reading in QUESTIONS:
@@ -312,7 +358,7 @@ def skills_dirs(args: argparse.Namespace, found: dict[str, Any]) -> list[str]:
 
 def answers(args: argparse.Namespace, found: dict[str, Any], superpowers: dict[str, Any]) -> dict[str, Any]:
     return {
-        "schema": "1.2.0",
+        "schema": "1.3.0",
         "runtimes": args.runtime or found["runtimes"] or ["other"],
         "skills_dir": skills_dirs(args, found)[0],
         "skills_dirs": skills_dirs(args, found),
@@ -331,6 +377,7 @@ def answers(args: argparse.Namespace, found: dict[str, Any], superpowers: dict[s
                      "readers": args.reader},
         "page": {"shared": not args.no_page and not args.no_measures,
                  "personal": args.personal_page and not args.no_measures},
+        "security": {"owner": args.security_owner, "secrets": "environment:sloop-measures"},
     }
 
 
@@ -400,6 +447,8 @@ def install(args: argparse.Namespace) -> list[str]:
         lines = [f"Repository: {root}", json.dumps(found, indent=2, sort_keys=True), "", "Questions to ask:"]
         lines += [f"{n}. {q}" for n, q in enumerate(open_questions(found), 1)]
         lines.append("")
+        lines += security_lines(root, found, args)
+        lines.append("")
         lines.append("Nothing was changed.")
         return lines
     validate(args)
@@ -456,6 +505,7 @@ def install(args: argparse.Namespace) -> list[str]:
                                          args.ci or (found["ci"][0] if found["ci"] else "none")))
         if not args.no_page:
             report += page_lines(skills_dirs(args, found)[0], args)
+    report += security_lines(root, found, args)
     report.append("Nothing was committed or pushed; review the changes and commit them.")
     return report
 
@@ -495,6 +545,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-measures", action="store_true", help="leave the measures out")
     parser.add_argument("--store-on-default-branch", action="store_true", help="keep the measures on the default branch")
     parser.add_argument("--reader", action="append", default=[], help="who reads the measures; repeat")
+    parser.add_argument("--security-owner", default="",
+                        help="who owns the repository's security settings: the environment that holds the secrets, "
+                             "branch protection and token rotation")
     parser.add_argument("--force", action="store_true", help="replace sloop.json if it exists")
     args = parser.parse_args(argv)
     try:

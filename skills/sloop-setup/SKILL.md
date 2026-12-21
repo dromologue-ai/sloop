@@ -2,16 +2,17 @@
 name: sloop-setup
 description: >
   Setting the S Loop up in a team's own repository in one sitting: reads the
-  repository, asks thirteen questions about how the team works (its agents, code
+  repository, asks fourteen questions about how the team works (its agents, code
   host, merge rules, CI, tracker, teams, release route, incidents, sprints,
-  default ceremony, superpowers, the measures and the page that shows them), each with a page to read
+  default ceremony, superpowers, the measures, the page that shows them and its security settings), each with a page to read
   before answering, then installs the S Loop skills, puts superpowers in at its
   latest release, writes the answers to sloop.json and hands the measures to
-  their installer. Load when someone asks to install, set up, adopt, start with
+  their installer, and explains every piece of security guidance to the person
+  before it ends. Load when someone asks to install, set up, adopt, start with
   or integrate the S Loop, or to add it to a repository or an agent.
 license: CC-BY-4.0
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"
@@ -48,8 +49,8 @@ python3 skills/sloop-setup/scripts/setup.py --target path/to/repo --confirmer "P
    `python3 scripts/setup.py --target <repository> --plan`. It prints what the
    repository shows (its host and default branch, the CI systems, the agents
    already configured, any constitution and CODEOWNERS file, whether the
-   measures are installed) and the thirteen questions, each with the pages to
-   read first. It changes nothing.
+   measures are installed), the fourteen questions, each with the pages to
+   read first, and the security guidance. It changes nothing.
 2. **Ask the questions, one at a time.** Offer what the plan found as a
    proposal the person can correct, and ask open only what it could not find.
    Give the links with each question, as links the person can open, so the
@@ -63,7 +64,17 @@ python3 skills/sloop-setup/scripts/setup.py --target path/to/repo --confirmer "P
    [`../sloop-measures-install/SKILL.md`](../sloop-measures-install/SKILL.md)
    with the answers already given (tracker, ticket address, stop points,
    sprints, obligation checks, store). Do not ask them again.
-5. **Report.** Name the files to commit, say which answer each later step
+5. **Explain the security guidance.** The script prints it, numbered, with
+   the plan and again after installing. Say every item to the person in
+   plain words, with its link as a link they can open, and ask who will do
+   each of the ones only an owner can do: the environment that holds the
+   secrets, the token to replace, the job to write again, the protection on
+   the default branch. Do not summarise it to a line, leave it for the
+   report's last sentence, or skip an item because it seems not to apply; say
+   why it does not apply instead. Where the script prints a warning that the
+   measures job here predates S Loop 3.4.0, say so first and stop for an
+   answer before going on.
+6. **Report.** Name the files to commit, say which answer each later step
    reads, and say what the first change is: where the team has no
    constitution, the first run of Scope writes one
    ([`../sloop-scope/SKILL.md`](../sloop-scope/SKILL.md)).
@@ -96,6 +107,41 @@ python3 skills/sloop-setup/scripts/setup.py --target path/to/repo --confirmer "P
    Read first: [The ten measures](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/README.md#the-measures); [The measures skill](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/SKILL.md); [The measures on a commit and on a schedule](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/setup.md#the-scheduled-job-and-every-commit).
 13. **Create the page that shows the measures: one for everyone who uses the repository, one for each team, and one of your own pull requests?** On by default with the measures. The shared page and the team pages are written by the measures job into the store, so anyone with the repository can open them. A page of one person's own pull requests is drawn on request and never stored; it needs each author's login kept, so it is off unless somebody asks. Every page is one static HTML file with no script, so it works in a browser, in Claude as an artifact, and in any other agent. `--no-page`, `--personal-page`.
    Read first: [What the page shows](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/dashboard.md); [The three pages, and who each is for](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/dashboard.md#the-ledger-on-the-page); [What is kept about a person, and what is not](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/setup.md#privacy).
+14. **Who owns the repository's security settings, is the default branch protected by review, and where will stored credentials be kept?** The S Loop keeps secrets away from branches by itself, but three things are settings of the repository that only an owner can make: the environment that holds the secrets, review on the default branch, and replacing a token. The answer names who does them. `--security-owner`.
+   Read first: [What the S Loop holds to on security, and what it relies on](https://github.com/dromologue-ai/sloop/blob/main/SECURITY.md); [No stored secret within reach of a branch](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/setup.md#no-stored-secret-within-reach-of-a-branch); [The secrets the measures read](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/setup.md#secrets).
+
+## Security, explained at every setup
+
+Security guidance that a person has to go and find is guidance most teams
+never read, so setup says all of it, every time, with the plan and again with
+the report. Eight things are said, each with the page behind it:
+
+1. **Secrets live in an environment, not the repository.** Every stored
+   credential is a secret of the GitHub environment `sloop-measures`,
+   restricted to the default branch, and never a repository or organisation
+   secret, because a push to any branch runs that branch's copy of a workflow
+   and can read a repository secret.
+   [The two commands](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/setup.md#no-stored-secret-within-reach-of-a-branch).
+2. **A token that was a repository secret is replaced.** Where the measures
+   job from S Loop 3.3.0 or earlier was installed with a tracker's token as a
+   repository secret, the token is treated as read.
+3. **An older measures job is written again.** The measures installer run
+   with `--force` replaces a job written before S Loop 3.4.0; setup warns when
+   it finds one.
+4. **The default branch is protected.** A review by somebody who did not
+   build the change, and the enforced checks, before a merge: the job handed
+   the secrets runs the script as that branch holds it.
+   [Review by somebody who did not build it](https://github.com/dromologue-ai/sloop/blob/main/docs/explainers/practices/S-ship-09.md).
+5. **The tracker is read by a read-only service account**, its token replaced
+   on a schedule, and the publishing credential kept apart.
+   [The secrets the measures read](https://github.com/dromologue-ai/sloop/blob/main/skills/sloop-measures/references/setup.md#secrets).
+6. **The workflow is not weakened.** No secret in the job that runs on
+   branches, no `pull_request_target`, every action pinned to a commit.
+   [What the S Loop holds to](https://github.com/dromologue-ai/sloop/blob/main/SECURITY.md).
+7. **Everything setup wrote is reviewed before it runs.** Setup commits and
+   pushes nothing.
+8. **A fault in the S Loop is reported privately.**
+   [How to report](https://github.com/dromologue-ai/sloop/blob/main/SECURITY.md#reporting-a-fault).
 
 ## Who does what afterwards
 
@@ -133,7 +179,7 @@ network that cannot reach GitHub.
 | `<skills dir>/<superpowers skill>/` | superpowers, for an agent other than Claude Code |
 | `.claude/settings.json` | the superpowers marketplace and plugin, for Claude Code |
 | `<skills dir>/<ontology builder skill>/` | the six ontology builder skills, where asked for |
-| `sloop.json` | the team's answers: agents, host, merge rule, CI, tracker, teams, release route, incidents, default tier and style, the constitution, the confirmer, superpowers, the measures and the pages chosen |
+| `sloop.json` | the team's answers: agents, host, merge rule, CI, tracker, teams, release route, incidents, default tier and style, the constitution, the confirmer, superpowers, the measures, the pages chosen, and who owns the security settings |
 
 A second run replaces the skills, which is how the S Loop and superpowers are
 upgraded, and keeps `sloop.json` as it is. `--force` replaces `sloop.json` as
@@ -195,6 +241,17 @@ and no ledger where the host is not GitHub.
 setup copies the skills, superpowers included, into `.claude/skills` and
 `.agents/skills`, and `sloop.json` lists both as `skills_dirs`; with
 `--skills-dir`, only that folder is used.
+
+**AC-SETUP-13.** The plan and the report after installing both give the
+security guidance in full, numbered: secrets kept in an environment
+restricted to the default branch and never as repository secrets, a token
+that was a repository secret replaced, an older measures job written again
+with `--force`, the default branch protected by review, a read-only service
+account, the workflow not weakened, everything reviewed before it runs, and
+how to report a fault. Each of the first six and the last carries a link
+with a full `https://` address to a page that exists. Where the measures job
+in the repository predates S Loop 3.4.0, setup warns of it. `sloop.json`
+records who owns the security settings.
 
 ## References
 

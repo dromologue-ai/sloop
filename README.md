@@ -38,7 +38,7 @@ releasing are weighted differently step by step, not owned one per step.
 | [sloop-practices](skills/sloop-practices/SKILL.md) | Choose which working practices a change runs: inferred at Scope, validated at Scaffold |
 | [sloop-measures](skills/sloop-measures/SKILL.md) | Measure how well delivery runs across many changes, ten measures computed from the team's own records into one shared file on the remote, including the time to a version, to production and to customers |
 | [sloop-measures-install](skills/sloop-measures-install/SKILL.md) | Set the measures up in any repository in one step, with or without the rest of the S Loop |
-| [sloop-setup](skills/sloop-setup/SKILL.md) | Set the whole S Loop up in a team's repository in one sitting: thirteen questions, each with a page to read first, then the skills, superpowers and the measures installed |
+| [sloop-setup](skills/sloop-setup/SKILL.md) | Set the whole S Loop up in a team's repository in one sitting: fourteen questions, each with a page to read first, then the skills, superpowers and the measures installed, and the security guidance explained |
 
 ## A wrapper around superpowers
 
@@ -104,10 +104,12 @@ repository in the agent and say:
 > Clone https://github.com/dromologue-ai/sloop and run its sloop-setup skill on this repository.
 
 The [setup skill](skills/sloop-setup/SKILL.md) reads the repository, asks
-thirteen questions about how the team works, each with a page to read before
+fourteen questions about how the team works, each with a page to read before
 answering, then installs the nine skills where your agent reads them, brings in
 superpowers at its latest release, writes the answers to `sloop.json` and sets
-up the measures. It commits nothing, so everything it writes goes through your
+up the measures. It explains the security guidance in full, with links, both
+before and after installing: where secrets are kept, which tokens to replace,
+and what only the repository's owner can set. It commits nothing, so everything it writes goes through your
 usual review. Without an agent, the same thing in two commands:
 
 ```sh
@@ -300,7 +302,7 @@ skill-o validate skills --strict
 
 ## Version and source
 
-This is S Loop 3.4.0. Each release is tagged here, and each skill's version is
+This is S Loop 3.5.0. Each release is tagged here, and each skill's version is
 in its front matter. A merge to main that raises the version on this line is
 published as a release by the `release` workflow, with the merge's message as
 its notes.
