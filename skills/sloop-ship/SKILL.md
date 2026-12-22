@@ -14,7 +14,7 @@ description: >
   change. The loop as a whole is in the method skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "3.0.1"
+  version: "3.0.2"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"
@@ -99,7 +99,9 @@ not happened yet, the `release` step names the day it can be read,
 session leaves something that will come back on that day: a scheduled job, or
 a dated task with an owner. "To be read after release" with no day and nothing
 to bring it back is how a run is left open for good. `measures.py verdicts`
-lists every run released with no verdict and exits 1 once one is overdue; run
+lists every run released with no verdict, and every change that landed with no
+step recorded where the measures know where change records are kept
+(`runs.records`), and exits 1 once one is overdue; run
 it at the start of every run and in the scheduled job, and settle any overdue
 run before starting new work.
 

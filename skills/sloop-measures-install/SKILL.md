@@ -11,7 +11,7 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.11.0"
+  version: "1.12.0"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"
@@ -82,6 +82,11 @@ team's usual review.
    weeks each sprint lasts. A team that does not work in sprints picks a date
    to count from and two weeks.
 
+   Ask where each change's record is kept, and give the path with {change}
+   where its identifier goes. With it, the nightly job also finds a change that
+   reached the default branch with no step of its run recorded, which would
+   otherwise never be asked for its verdict.
+
    Ask before putting the measures on the default branch. The plan keeps them
    on a branch of their own, `measures`, in the same repository, because the
    nightly job pushes every day and most default branches are protected. Only
@@ -99,7 +104,8 @@ team's usual review.
    `--deployments recorded`, `--handover-glob`,
    `--sprint-start 2026-01-05 --sprint-weeks 2` (or `--sprint-days` where a
    sprint is not whole weeks),
-   `--checks none` or `--ci none`. Where a stop point is recorded, show the
+   `--run-records 'changes/{change}-*.md'` with the path the team gave for its
+   change records, `--checks none` or `--ci none`. Where a stop point is recorded, show the
    team the `measures.py record-release` step to add to that pipeline, from
    the measures skill's `references/workflow-example.yml`. Pass `--skills-dir` only
    when the team's agent reads skills from somewhere other than
@@ -255,6 +261,10 @@ and links with full addresses to the rule and to the security policy. Where
 the repository holds a measures job written before S Loop 3.4.0, both warn
 that it hands secrets to any branch and say to run again with `--force`,
 move the secrets and replace the token.
+
+**AC-INST-21.** The plan asks where each change's record is kept until
+`--run-records` says; the configuration then holds the path as `runs.records`,
+and a path without `{change}` once is refused before anything is written.
 
 ## References
 

@@ -1717,6 +1717,82 @@ class RunRecord(StoreCase):
         self.assertNotIn("Run 076", output)
         self.assertEqual(self.cli(self.alice.path, "validate").strip().splitlines()[-1], "Valid.")
 
+    def land(self, path: str, at: str) -> None:
+        """Merge a branch that adds one change record, as a pull request does."""
+        run(self.alice.path, "git", "checkout", "--quiet", "-b", "work")
+        (self.alice.path / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.alice.path / path).write_text("# A change\n", encoding="utf-8")
+        run(self.alice.path, "git", "add", path)
+        self.alice.commit("a change", "2026-12-10T08:00:00Z")
+        run(self.alice.path, "git", "checkout", "--quiet", "main")
+        run(self.alice.path, "git", "merge", "--quiet", "--no-ff", "-m", "Merge pull request", "work", when=at)
+        run(self.alice.path, "git", "branch", "--quiet", "-D", "work")
+        run(self.alice.path, "git", "push", "--quiet", "origin", "main")
+
+    def test_a_change_that_landed_and_recorded_no_step_is_overdue_too(self):
+        # SPEC: AC-VERDICT-02
+        self.cli(self.alice.path, "init", "--run-records", "changes/{change}-*.md")
+        self.cli(self.alice.path, "collect")
+        self.land("changes/080-silent.md", "2026-12-15T12:00:00Z")
+        self.land("changes/README.md", "2026-12-10T12:00:00Z")
+        self.land("changes/081-recorded.md", "2026-12-15T12:00:00Z")
+        self.land("changes/082-under-way.md", "2026-12-10T12:00:00Z")
+        for step in ("scope", "release"):
+            self.cli(self.bob, "record-step", "--change", "081", "--step", step)
+        self.cli(self.bob, "record-step", "--change", "082", "--step", "scope")
+
+        # Within its day the change is listed and nothing fails.
+        code, output = attempt(self.bob, "verdicts")
+        self.assertEqual(code, 0, output)
+        self.assertIn("Change 080: its record landed 2026-12-15T12:00:00Z and no step of its run was recorded; "
+                      "its verdict is due by 2026-12-16T12:00:00Z.", output)
+        # A change whose steps are recorded is followed by them; its missing release is named, never called late.
+        self.assertNotIn("Change 081", output)
+        self.assertIn("Change 082: its record landed 2026-12-10T12:00:00Z and its run has no release step", output)
+        self.assertNotIn("README", output)
+
+        # Planted: the day passes, and the change nobody recorded fails the check and shows in status.
+        os.environ["SLOOP_MEASURES_NOW"] = "2026-12-16T13:00:00Z"
+        code, output = attempt(self.bob, "verdicts")
+        self.assertEqual(code, 1, output)
+        self.assertIn("Change 080: its record landed 2026-12-15T12:00:00Z and no step of its run was recorded; "
+                      "its verdict is overdue since 2026-12-16T12:00:00Z.", output)
+        self.assertIn("Change 080: its record landed", self.cli(self.bob, "status"))
+        self.assertEqual(json.loads(self.cli(self.bob, "status", "--json"))["unrecorded_changes"]["080"]["landed"],
+                         "2026-12-15T12:00:00Z")
+
+        # Its release and verdict, recorded late and marked so, close it.
+        for step in ("release", "verdict"):
+            self.cli(self.bob, "record-step", "--change", "080", "--step", step, "--at", "2026-12-16T12:30:00Z",
+                     "--reason", "never-recorded")
+        code, output = attempt(self.bob, "verdicts")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("Change 080", output)
+
+    def test_only_records_landed_since_the_day_named_are_looked_at(self):
+        # SPEC: AC-VERDICT-03
+        self.land("changes/010-old/proposal.md", "2026-12-08T12:00:00Z")
+        self.land("changes/011-new/proposal.md", "2026-12-12T12:00:00Z")
+        # A record renamed later keeps the day it landed; a file added to its folder does not land it again.
+        self.land("changes/010-old/tasks.md", "2026-12-14T12:00:00Z")
+        history, repo = "HEAD", self.alice.path
+
+        def landed(runs: dict, **settings) -> dict:
+            return m.landed_changes(repo, history, m.merge(m.DEFAULT_CONFIG, {"runs": runs, **settings}))
+        records = {"records": "changes/{change}/"}
+        both = {"010-old": "2026-12-08T12:00:00Z", "011-new": "2026-12-12T12:00:00Z"}
+        self.assertEqual(landed({}), {})  # off until the team says where its records are
+        self.assertEqual(landed(records), both)
+        self.assertEqual(list(landed(records, measured_from="2026-12-10")), ["011-new"])
+        self.assertEqual(landed({**records, "from": "2026-12-01"}, measured_from="2026-12-10"), both)
+        for bad in ("changes/*.md", "/changes/{change}.md", "../{change}.md", "{change}/{change}.md", 7):
+            errors = m.config_errors(m.merge(m.DEFAULT_CONFIG, {"runs": {"records": bad}}))
+            self.assertEqual(len(errors), 1, bad)
+            self.assertIn("runs.records", errors[0])
+        errors = m.config_errors(m.merge(m.DEFAULT_CONFIG, {"runs": {"from": "last week"}}))
+        self.assertEqual(len(errors), 1)
+        self.assertIn("runs.from", errors[0])
+
     def test_init_keeps_the_store_on_a_branch_of_its_own_and_every_command_finds_it(self):
         # SPEC: AC-STORE-05
         main_before = run(self.remote, "git", "rev-parse", "main").strip()

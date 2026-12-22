@@ -930,6 +930,12 @@ verdict is due. `verdicts` lists every run released with no verdict and when
 each is due, and exits 1 once any is overdue, so a scheduled job or a check can
 stop on a run that was left open rather than only report it.
 
+**A change that recorded nothing is found too.** The step record can only show
+runs somebody recorded. With `runs.records` set to where the team keeps its
+change records, such as `changes/{change}-*.md`, `verdicts` also reads the
+default branch: a change whose record landed there with no step recorded has a
+verdict due a day after it landed, as a release would give it.
+
 - **AC-CLAIM-01.** Given an open run whose `scope` step claimed its change
   number, a requirement number and a version, a second `scope` for the same
   change from another branch is refused naming the first run's branch, a
@@ -956,3 +962,13 @@ stop on a run that was left open rather than only report it.
   `verdicts` lists each run released with no verdict and when it is due, exits
   0 while none is overdue and 1 once one is, and drops a run once its verdict
   is recorded; `status` says which runs are overdue.
+- **AC-VERDICT-02.** Where `runs.records` says where change records are kept, a
+  change whose record landed on the default branch with no step recorded has a
+  verdict due a day after it landed; `verdicts` and `status` list it, and
+  `verdicts` exits 1 once it is overdue and drops it once its release and
+  verdict are recorded. A landed change whose run has steps but no `release`
+  is listed and is not overdue.
+- **AC-VERDICT-03.** Only records that first landed on or after `runs.from`,
+  or `measured_from` where it is empty, are looked at. With no `runs.records`
+  nothing is; one that is not a path with `{change}` in it once fails
+  configuration validation.

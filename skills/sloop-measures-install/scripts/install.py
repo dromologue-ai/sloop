@@ -320,6 +320,17 @@ def repo_root(target: str) -> Path:
     return Path(top)
 
 
+def records_line(args: argparse.Namespace, root: Path) -> str:
+    """The plan's line on change records: what is set, or the question to ask."""
+    if args.run_records:
+        if args.run_records.count("{change}") != 1:
+            raise Refusal("--run-records takes a path with {change} once, such as 'changes/{change}-*.md'")
+        return f"Change records: {args.run_records}; a change that lands with no step recorded is found by `verdicts`"
+    seen = "This repository has a changes/ folder. " if (root / "changes").is_dir() else ""
+    return (f"Change records: not set, so a change nobody recorded a step for goes unnoticed. {seen}Ask where each "
+            "change's record is kept, and pass --run-records, such as 'changes/{change}-*.md' or 'changes/{change}/'")
+
+
 def sprint_line(args: argparse.Namespace) -> str:
     """The plan's line on sprints: what is set, or the question to ask."""
     if args.sprint_start:
@@ -415,6 +426,7 @@ def install(args: argparse.Namespace) -> list[str]:
                            "read from the release handovers; name the CI check that encodes each obligation "
                            "with --obligation-check where there are none"),
         sprint_line(args),
+        records_line(args, root),
         "Measures store: " + ("the default branch, as asked (the nightly job must be allowed to push to it)"
                               if args.store_on_default_branch else
                               "a branch of its own, measures, in this repository, so nothing is pushed to the default "
@@ -493,6 +505,8 @@ def install(args: argparse.Namespace) -> list[str]:
         init += ["--work-items-repository", args.work_items_repository]
     if args.browse_url and tracker != "none":
         init += ["--browse-url", args.browse_url]
+    if args.run_records:
+        init += ["--run-records", args.run_records]
     for name in args.obligation_check:
         init += ["--obligation-check", name]
     if args.sprint_start:
@@ -578,6 +592,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument(f"--{stage}-source", choices=["none", "tags", "releases", "recorded", "handovers"], default="",
                             help=f"how the record shows that {meaning} (default: not set up)")
         parser.add_argument(f"--{stage}-tag-pattern", default="", help=f"the tags that mark that {meaning}")
+    parser.add_argument("--run-records", default="",
+                        help="where each change's record is kept, with {change} for its identifier, such as "
+                             "'changes/{change}-*.md'")
     parser.add_argument("--sprint-start", default="", help="the first day of any one sprint, YYYY-MM-DD")
     parser.add_argument("--sprint-weeks", type=int, default=0, help="weeks in a sprint, the team's cadence (default 2)")
     parser.add_argument("--sprint-days", type=int, default=0, help="days in a sprint, where it is not whole weeks")

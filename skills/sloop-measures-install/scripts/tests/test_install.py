@@ -389,6 +389,25 @@ class SprintCadence(unittest.TestCase):
         self.assertIn("Sprints: 3 weeks each, one starting 2026-01-07", output)
 
 
+class ChangeRecords(unittest.TestCase):
+    def test_the_plan_asks_where_change_records_are_and_the_answer_is_kept(self):
+        # SPEC: AC-INST-21
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp))
+            repo.commit("Add step 1", "2026-12-01T08:00:00Z")
+            base = ("--target", str(repo.path), "--source", str(SOURCE), "--ci", "none")
+            code, output = cli(*base, "--plan")
+            self.assertEqual(code, 0, output)
+            self.assertIn("Ask where each change's record is kept", output)
+            code, output = cli(*base, "--run-records", "changes/*.md")
+            self.assertNotEqual(code, 0, output)
+            self.assertFalse((repo.path / "measures" / "config.json").exists())
+            code, output = cli(*base, "--run-records", "changes/{change}-*.md")
+            self.assertEqual(code, 0, output)
+            config = json.loads((repo.path / "measures" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["runs"]["records"], "changes/{change}-*.md")
+
+
 class TicketLinks(unittest.TestCase):
     def test_the_ticket_address_is_asked_only_where_it_cannot_be_derived(self):
         # SPEC: AC-INST-11
