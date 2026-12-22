@@ -18,7 +18,7 @@ description: >
   skill beside this one.
 license: CC-BY-4.0
 metadata:
-  version: "2.19.0"
+  version: "2.20.0"
   kind: measure
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"
@@ -142,7 +142,9 @@ that clash. Nobody edits the store by hand.
 `release` step, or by the day the release names with `--verdict-due` when its
 signal can only be read later. `verdicts` lists every run still waiting and
 exits 1 once one is overdue; the scheduled job runs it after collecting, so a
-run left open stops the job instead of passing in silence.
+run left open stops the job instead of passing in silence. Set `runs.records`
+to where the team keeps its change records, and a change that reached the
+default branch with no step recorded at all is found the same way.
 
 **One shared file, in the repository it measures.** A repository has one set
 of measures, kept in that repository on its remote, on a branch of its own,

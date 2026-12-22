@@ -50,7 +50,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-GENERATOR_VERSION = "0.14.0"
+GENERATOR_VERSION = "0.15.0"
 SCHEMA_VERSION = "1.11.0"
 CONFIG_VERSION = "1.0.0"
 SCHEMA_URL = (
@@ -314,6 +314,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "confluence": {"page_id": ""},
     "store": {"branch": ""},
+    # Where each change's record is kept, as a path with {change} where the
+    # change's identifier goes, such as changes/{change}-*.md. With it set,
+    # `verdicts` and `status` also read the default branch, so a change that
+    # landed and recorded no step is found. Empty means the check is off.
+    # from is the first day a landed record is looked at, as YYYY-MM-DD; empty
+    # uses measured_from.
+    "runs": {"records": "", "from": ""},
     # The ledger: every merged pull request, read from the code host, with the
     # team it came from, the stories it names and the feature it belongs to,
     # reconciled with the release that carried it. Several teams share one
@@ -1311,6 +1318,17 @@ def browse_url_problem(value: Any) -> str:
     return ""
 
 
+def run_records_problem(value: Any) -> str:
+    """What is wrong with the path that says where change records are kept, or nothing."""
+    if value == "":
+        return ""
+    if not isinstance(value, str) or value.count("{change}") != 1 or value.startswith("/") \
+            or ".." in value.split("/") or not re.fullmatch(r"[A-Za-z0-9._/*-]+", value.replace("{change}", "")):
+        return (f"runs.records {value!r} must be a path in the repository with {{change}} once, where the change's"
+                " identifier goes, such as changes/{change}-*.md")
+    return ""
+
+
 def config_errors(config: dict[str, Any]) -> list[str]:
     """What in the team's configuration cannot be used, each naming its setting."""
     errors = []
@@ -1323,6 +1341,13 @@ def config_errors(config: dict[str, Any]) -> list[str]:
             re.compile(value)
         except (re.error, TypeError):
             errors.append(f"{setting} {value!r} is not a regular expression")
+    problem = run_records_problem(config.get("runs", {}).get("records", ""))
+    if problem:
+        errors.append(problem)
+    try:
+        day_start(config.get("runs", {}).get("from", ""))
+    except ValueError:
+        errors.append(f"runs.from {config['runs']['from']!r} must be a day written YYYY-MM-DD, or empty")
     try:
         measured_from(config)
     except ValueError:
@@ -1337,7 +1362,11 @@ CLOCK_STARTS = ("change.committed", "work_item.started")
 
 def measured_from(config: dict[str, Any]) -> datetime | None:
     """The first moment the measures count, or None to count the whole record."""
-    value = config.get("measured_from") or ""
+    return day_start(config.get("measured_from"))
+
+
+def day_start(value: Any) -> datetime | None:
+    """The first moment of a configured day, or None where none is set."""
     if not value:
         return None
     if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
@@ -2716,7 +2745,51 @@ def event_clashes(root: Path) -> list[str]:
 # Status
 
 
-def status_report(root: Path) -> tuple[list[str], dict[str, Any]]:
+def landed_changes(root: Path, history: str, config: dict[str, Any]) -> dict[str, str]:
+    """Each change whose record is on the default branch, and when it first
+    landed there. Read from git, so a change nobody recorded a step for is
+    seen too. Empty where the team has not said where its records are kept."""
+    pattern = config.get("runs", {}).get("records", "")
+    if not pattern:
+        return {}
+    problem = run_records_problem(pattern)
+    if problem:
+        raise SourceError("not_configured", problem)
+    before, after = (re.escape(part).replace(r"\*", "[^/]*") for part in pattern.split("{change}"))
+    # A folder of records, changes/{change}/, matches whatever the folder holds.
+    named = re.compile(before + r"([A-Za-z0-9][A-Za-z0-9._-]*?)" + after + (".*" if pattern.endswith("/") else ""))
+    folder = pattern.split("{change}")[0].rpartition("/")[0].split("*")[0] or "."
+    try:
+        since = day_start(config["runs"].get("from")) or measured_from(config)
+    except ValueError as error:
+        raise SourceError("not_configured", f"{error} must be a day written YYYY-MM-DD") from None
+    landed: dict[str, str] = {}
+    # Oldest first along the default branch, so a record renamed later keeps the day it landed.
+    log = git(root, "-c", "core.quotePath=false", "log", "--first-parent", "-m", "--reverse", "--no-renames",
+              "--diff-filter=A", "--name-only", "--format=%x00%cI", history, "--", folder)
+    for entry in log.split("\0")[1:]:
+        at, *paths = entry.split("\n")
+        for path in paths:
+            match = named.fullmatch(path)
+            if match:
+                landed.setdefault(match.group(1), fmt_time(parse_time(at)))
+    return {change: at for change, at in sorted(landed.items()) if since is None or parse_time(at) >= since}
+
+
+def unrecorded_changes(events: dict[str, dict[str, Any]], landed: dict[str, str]) -> dict[str, dict[str, Any]]:
+    """The landed changes whose run cannot be waited for, because it recorded
+    no release. One with no step at all is held to the same day a release
+    would give it; one still recording its steps is named and not yet late."""
+    runs = run_states(events)
+    return {
+        change: {"landed": at, "steps": change in runs,
+                 "verdict_due": "" if change in runs else fmt_time(parse_time(at) + VERDICT_GRACE)}
+        for change, at in landed.items()
+        if change not in runs or not (runs[change]["released"] or runs[change]["closed"])
+    }
+
+
+def status_report(root: Path, landed: dict[str, str] | None = None) -> tuple[list[str], dict[str, Any]]:
     document = read_json(root / MEASURES_DIR / OUTPUT_FILE)
     if document is None:
         return (
@@ -2797,14 +2870,35 @@ def status_report(root: Path) -> tuple[list[str], dict[str, Any]]:
             summary["runs"][change]["waiting_seconds"] = int(waited)
             summary["runs"][change]["verdict_due"] = run["verdict_due"]
             summary["runs"][change]["overdue"] = overdue
+    missing, _ = unrecorded_lines(events, landed or {}, now)
+    lines += missing
+    summary["unrecorded_changes"] = unrecorded_changes(events, landed or {})
     return lines, summary
 
 
-def verdicts_report(root: Path, now: datetime) -> tuple[list[str], bool]:
-    """Each run released with no verdict, when its verdict is due, and
-    whether any is overdue. A run does not end at its release."""
+def unrecorded_lines(events: dict[str, dict[str, Any]], landed: dict[str, str], now: datetime) -> tuple[list[str], bool]:
+    """A line for each landed change with no release recorded, and whether any is overdue."""
     lines, overdue = [], False
-    for change, run in run_states(live_events(load_events(root))).items():
+    for change, found in unrecorded_changes(events, landed).items():
+        if found["steps"]:
+            lines.append(f"Change {change}: its record landed {found['landed']} and its run has no release step; "
+                         "record the release once it is real.")
+            continue
+        late = now > parse_time(found["verdict_due"])
+        overdue = overdue or late
+        lines.append(f"Change {change}: its record landed {found['landed']} and no step of its run was recorded; "
+                     + (f"its verdict is overdue since {found['verdict_due']}. Read its signal, and record its "
+                        "release and its verdict now." if late else f"its verdict is due by {found['verdict_due']}."))
+    return lines, overdue
+
+
+def verdicts_report(root: Path, now: datetime, landed: dict[str, str] | None = None) -> tuple[list[str], bool]:
+    """Each run released with no verdict, when its verdict is due, and
+    whether any is overdue. A run does not end at its release. `landed` adds
+    the changes on the default branch whose run recorded nothing."""
+    events = live_events(load_events(root))
+    lines, overdue = unrecorded_lines(events, landed or {}, now)
+    for change, run in run_states(events).items():
         if not run["released"] or run["closed"]:
             continue
         late = now > parse_time(run["verdict_due"])
@@ -3143,6 +3237,8 @@ def init(root: Path, args: argparse.Namespace, ignore: bool = True) -> list[str]
             config["failures"]["incident_jql"] = args.incident_jql
         if getattr(args, "browse_url", ""):
             config["work_items"]["browse_url"] = args.browse_url
+        if getattr(args, "run_records", ""):
+            config["runs"]["records"] = args.run_records
         for problem in config_errors(config):
             raise SystemExit(f"Configuration error: {problem}.")
         config["checks"]["source"] = args.checks
@@ -3492,6 +3588,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="a CI check that encodes one selected obligation; repeat for more"
                              " (default: obligations are read from the release handovers)")
     p_init.add_argument("--handover-glob", default="", help="where Ship's release handovers are kept")
+    p_init.add_argument("--run-records", default="",
+                        help="where each change's record is kept, with {change} for its identifier, such as "
+                             "'changes/{change}-*.md'; a change that lands with no step recorded is then found")
     p_init.add_argument("--sprint-start", default="", help="the first day of any one sprint, YYYY-MM-DD (default 2024-01-01)")
     p_init.add_argument("--sprint-days", type=int, default=0, help="days in a sprint (default 14)")
     for stage, meaning in (("version", "a version is released"), ("customer", "a release reaches customers")):
@@ -3588,7 +3687,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="at release, the day the signal can be read, when that is later than the next day")
 
     commands.add_parser("verdicts",
-                        help="list the runs released with no verdict; exits 1 when one is overdue")
+                        help="list the runs released with no verdict, and the changes that landed with no step"
+                             " recorded where runs.records is set; exits 1 when one is overdue")
 
     p_move = commands.add_parser("move-store",
                                  help="copy a store kept on the default branch to a branch of its own")
@@ -3636,7 +3736,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "status":
         def run(store: Store) -> str:
-            lines, summary = status_report(store.path)
+            lines, summary = status_report(store.path, landed_changes(store.path, store.history(), load_config(store.path)))
             where = "this checkout" if store.local else f"{store.remote}/{store.branch}"
             if args.json:
                 summary["store"] = where
@@ -3648,7 +3748,8 @@ def main(argv: list[str] | None = None) -> int:
         late = []
 
         def waiting(store: Store) -> str:
-            lines, overdue = verdicts_report(store.path, now_utc())
+            landed = landed_changes(store.path, store.history(), load_config(store.path))
+            lines, overdue = verdicts_report(store.path, now_utc(), landed)
             late.append(overdue)
             return "\n".join(lines)
         code = with_store(args, root, waiting, writes=False, message="")

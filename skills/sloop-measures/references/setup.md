@@ -112,6 +112,22 @@ release is real: for a change with its own version, at the published release;
 for a change with no version of its own, at its merge commit, linking the pull
 request.
 
+**Say where the change records are.** `verdicts` finds a run left open only
+where its steps were recorded. Set `runs.records` in `measures/config.json` to
+the path of the team's change records, with `{change}` where the identifier
+goes, and it also finds each change that landed on the default branch with no
+step recorded:
+
+```json
+"runs": { "records": "changes/{change}-*.md", "from": "2026-01-05" }
+```
+
+`changes/{change}/` suits a folder for each change. `from` is the first day a
+landed record is looked at, so a team starting today is not asked for the
+verdicts of old changes; empty, it is `measured_from`. `init --run-records`
+sets the path. Such a change is closed by recording its `release` and its
+`verdict`, each with `--at` and `--reason`.
+
 **Withdraw, never edit.** A step recorded against the wrong change, or at the
 wrong time, is withdrawn and recorded again:
 

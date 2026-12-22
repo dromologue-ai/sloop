@@ -73,5 +73,9 @@
   },
   "store": {
     "branch": ""
+  },
+  "runs": {
+    "records": "changes/{change}-*.md",
+    "from": "2026-01-05"
   }
 }
