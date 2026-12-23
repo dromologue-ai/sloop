@@ -273,3 +273,14 @@
 {"at":"2026-12-21T18:52:12Z","id":"version:v3.5.0","links":["GH-27"],"ref":"v3.5.0","sha":"5161ea64957c0230e976a308c99d51a06d91f9fe","source":"tags","type":"version.released"}
 {"at":"2026-12-21T18:52:13Z","id":"github:GH-27:done","links":[],"ref":"GH-27","source":"github","type":"work_item.done"}
 {"at":"2026-12-21T18:52:27Z","id":"customer:v3.5.0","links":["GH-27"],"ref":"v3.5.0","sha":"5161ea64957c0230e976a308c99d51a06d91f9fe","source":"github","type":"customer.released"}
+{"at":"2026-12-22T14:29:39Z","id":"github:GH-28:started","links":[],"ref":"GH-28","source":"github","type":"work_item.started"}
+{"at":"2026-12-22T14:31:50Z","id":"checks:v3.6.0","kind":"passed","links":["v3.6.0"],"ref":"v3.6.0","source":"github","type":"deployment.checked"}
+{"at":"2026-12-22T14:31:50Z","id":"commit:ffee4525e0b7","links":["v3.6.0"],"ref":"ffee4525e0b7","source":"derived","type":"change.committed"}
+{"at":"2026-12-22T14:31:50Z","id":"commit:ffee4525e0b7@customer","kind":"customer","links":["v3.6.0"],"ref":"ffee4525e0b7","source":"derived","type":"change.committed"}
+{"at":"2026-12-22T14:31:50Z","id":"commit:ffee4525e0b7@version","kind":"version","links":["v3.6.0"],"ref":"ffee4525e0b7","source":"derived","type":"change.committed"}
+{"at":"2026-12-22T14:31:50Z","id":"deploy:v3.6.0","links":["GH-28"],"ref":"v3.6.0","source":"tags","type":"deployment.succeeded"}
+{"at":"2026-12-22T14:31:50Z","id":"obligation:v3.6.0:ontology","links":["v3.6.0"],"ref":"ontology","source":"github","type":"obligation.discharged"}
+{"at":"2026-12-22T14:31:50Z","id":"obligation:v3.6.0:scripts-3.13","links":["v3.6.0"],"ref":"scripts-3.13","source":"github","type":"obligation.discharged"}
+{"at":"2026-12-22T14:31:50Z","id":"version:v3.6.0","links":["GH-28"],"ref":"v3.6.0","sha":"ffee4525e0b78d0980843ade3da505268831c7af","source":"tags","type":"version.released"}
+{"at":"2026-12-22T14:31:51Z","id":"github:GH-28:done","links":[],"ref":"GH-28","source":"github","type":"work_item.done"}
+{"at":"2026-12-22T14:32:05Z","id":"customer:v3.6.0","links":["GH-28"],"ref":"v3.6.0","sha":"ffee4525e0b78d0980843ade3da505268831c7af","source":"github","type":"customer.released"}
