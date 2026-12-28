@@ -11,7 +11,7 @@ description: >
   time for a repository.
 license: CC-BY-4.0
 metadata:
-  version: "1.12.0"
+  version: "1.12.1"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"

@@ -1,9 +1,10 @@
-# Two readings as `measures.py rdf` writes them: one readable, one with too
+# Two readings as `measures.py rdf --base https://example.org/readings/2026-12-16/`
+# writes them: one readable, one with too
 # little evidence, which says so and carries no value.
 @prefix sloop: <https://dromologue.ai/ns/sloop#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 
-<urn:sloop-measures:2026-12-16:change-lead-time/rolling-30d>
+<https://example.org/readings/2026-12-16/change-lead-time/rolling-30d>
     a sloop:Reading ;
     sloop:ofMeasure sloop:ChangeLeadTime ;
     sloop:period "rolling-30d" ;
@@ -15,7 +16,7 @@
     sloop:median "18.5"^^xsd:decimal ;
     sloop:p85 "40.25"^^xsd:decimal .
 
-<urn:sloop-measures:2026-12-16:rework-rate/2026-12>
+<https://example.org/readings/2026-12-16/rework-rate/2026-12>
     a sloop:Reading ;
     sloop:ofMeasure sloop:ReworkRate ;
     sloop:period "2026-12" ;
