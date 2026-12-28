@@ -266,8 +266,9 @@ pass `--skills-dir` to choose another.
 
 ## The ontology: one practice across the skills
 
-Every skill is compatible with [Skill-O](https://skill-ontology.ai/) 1.2, the
-open standard for declaring what a skill is about in a formal ontology. All
+Every skill is written to [Skill-O](https://skill-ontology.ai/) 1.2, the open
+standard for declaring what a skill is about in a formal ontology, and checked
+with the validator for its latest version, 1.4. All
 nine carry the same ontology, the S Loop ontology
 (`https://dromologue.ai/ns/sloop#`, version 1.7.0), and because they share its
 IRI and major version, Skill-O treats them as one practice: a set of skills
@@ -296,13 +297,13 @@ the address it is served from is specific to whoever hosts it: publish the
 explains. To validate the skills yourself:
 
 ```sh
-pip install skill-o==1.2.0
+pip install skill-o==1.4.0
 skill-o validate skills --strict
 ```
 
 ## Version and source
 
-This is S Loop 3.6.1. Each release is tagged here, and each skill's version is
+This is S Loop 3.6.2. Each release is tagged here, and each skill's version is
 in its front matter. A merge to main that raises the version on this line is
 published as a release by the `release` workflow, with the merge's message as
 its notes.

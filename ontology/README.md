@@ -1,15 +1,15 @@
 # The S Loop ontology
 
 One ontology for the whole S Loop, at `https://dromologue.ai/ns/sloop#`,
-version 1.1.0, under CC BY 4.0. Every S Loop skill carries an identical copy in
+version 1.7.0, under CC BY 4.0. Every S Loop skill carries an identical copy in
 its own `ontology/` folder and names it in its `SKILL.md` metadata, so the
 skills form one practice in the [Skill-O](https://skill-ontology.ai/) 1.2
 sense: skills that share an ontology's address and major version, and so read
 each other's records.
 
 It was built with the method of ProntoView's
-[build-an-ontology](https://github.com/dromologue-ai/prontoview/tree/main/skills/build-an-ontology)
-skill: things found by modelling in colour, placed in a taxonomy of the loop's
+[ontology builder](https://github.com/dromologue-ai/prontoview/tree/main/builder):
+things found by modelling in colour, placed in a taxonomy of the loop's
 own areas, open vocabularies reused term by term, and every rule shown to fail
 on a record broken on purpose. The method's archetype ontology is carried in
 `imports/archetypes.ttl`, copied unchanged from ProntoView's kit.

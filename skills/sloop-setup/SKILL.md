@@ -12,7 +12,7 @@ description: >
   or integrate the S Loop, or to add it to a repository or an agent.
 license: CC-BY-4.0
 metadata:
-  version: "1.3.1"
+  version: "1.3.2"
   kind: install
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"
