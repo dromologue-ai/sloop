@@ -11,18 +11,18 @@
     },
     "create-an-ontology": {
       "files": {
-        "SKILL.md": "b8d0f676c5b301ad3518fbad7314dd427999c319491e8ba8c7b599de4eab1336",
+        "SKILL.md": "a0ebf0eef72000e8155c650d9a3a2f6416b3c8193845daa2a603875a0db43380",
         "references/colour-modelling.md": "090e28e19bfeb448ef88dc636b8def7beded978355c4d2978cbd6384b264ae05",
         "references/components.md": "e4665ab36da37dc78aacad41e33692f36a7f7ef8e8e6cd655d40f9f1312db702",
         "references/composition.md": "4b7b5bab839e02809fbb71a7e581cb727496cc33b7675a54c769569620091bf4",
         "references/designs.md": "0db2272268840fa21e3938133e02a7235edd2711fcc41cbf569a30bfe5dd9ab8",
-        "references/dromologue.ttl": "0969e23fa62346c0a9d79daee1c5b3a1ec26da9f5f5349c3fa49584ad3edfcf5",
+        "references/dromologue.ttl": "468260f22a9c85f8f7ba3fb1c81dcc79a410d66b803fa04d2a791119e11c1121",
         "references/layout.md": "51ded5b57b6181bba44a0e606a976be6ccacf6fc3942b35423422276a6c760c9",
         "references/method.ttl": "f80ad6faa86c77e92741c878f798f0d97eb915ba8fbaceae77285568c606e177",
         "references/operators.ttl": "f98563f01e6fdff860dcc7d3c51d470f4d6973f986683d2ab6bc2228dcb9634e",
         "references/spec-template.md": "90c98ad69416232589bac9ea476e19ba66c1c4fdeda7159499b671172a148900"
       },
-      "version": "1.2.0"
+      "version": "1.2.1"
     },
     "create-an-ontology-from-documents": {
       "files": {
@@ -49,13 +49,13 @@
     },
     "test-an-ontology": {
       "files": {
-        "SKILL.md": "73719650e992697896bad986c596088cde6f85005e14250e7d47731c4e276d51",
-        "references/checks.md": "6cf758a363a7c1a1c573d77585d5d2dcad7a780d8db198114f255ea0f76f2ccd",
-        "references/dromologue.ttl": "0969e23fa62346c0a9d79daee1c5b3a1ec26da9f5f5349c3fa49584ad3edfcf5",
+        "SKILL.md": "6ac28f6d2006bddf62f09b5aad6752e0ec198a97bd01441ed560a585f80d8c2e",
+        "references/checks.md": "bf92176021522e7556c28aa27c5e1db89199ccf9233afd1be3569c6506056097",
+        "references/dromologue.ttl": "468260f22a9c85f8f7ba3fb1c81dcc79a410d66b803fa04d2a791119e11c1121",
         "references/method.ttl": "f80ad6faa86c77e92741c878f798f0d97eb915ba8fbaceae77285568c606e177",
         "references/operators.ttl": "f98563f01e6fdff860dcc7d3c51d470f4d6973f986683d2ab6bc2228dcb9634e"
       },
-      "version": "1.2.0"
+      "version": "1.2.1"
     }
   },
   "source": "https://ontology.dromologue.ai/downloads/skills.json"

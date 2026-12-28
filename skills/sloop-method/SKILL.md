@@ -11,7 +11,7 @@ description: >
   this one governs all four, and the course for the whole loop is in PLAN.md here.
 license: CC-BY-4.0
 metadata:
-  version: "3.0.0"
+  version: "3.0.1"
   kind: method
   ontology: "https://dromologue.ai/ns/sloop#"
   ontology-version: "1.7.0"

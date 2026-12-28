@@ -85,8 +85,8 @@ jobs:
       - name: Check every skill carries the same S Loop ontology
         run: python3 tools/sloop_ontology.py --check
       - name: Install the Skill-O validator
-        run: pip install skill-o==1.2.0
-      - name: Validate every skill against Skill-O 1.2
+        run: pip install skill-o==1.4.0
+      - name: Validate every skill against Skill-O
         run: skill-o validate skills --strict
       - name: Check the measures write records the ontology accepts
         run: |
@@ -151,5 +151,5 @@ jobs:
         run: python3 tools/ontology_skills.py --latest
       - name: Validate the ontology builder skills against Skill-O
         run: |
-          pip install skill-o==1.2.0
+          pip install skill-o==1.4.0
           skill-o validate ontology-skills --strict
