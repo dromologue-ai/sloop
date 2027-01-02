@@ -1,8 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/dromologue-ai/sloop/main/skills/sloop-measures/references/measures.schema.json",
   "schema_version": "1.11.0",
-  "generated_at": "2027-01-01T06:58:52Z",
-  "as_of": "2027-01-01",
+  "generated_at": "2027-01-02T06:59:10Z",
+  "as_of": "2027-01-02",
   "generator": {
     "name": "sloop-measures",
     "version": "0.15.0"
@@ -12,32 +12,32 @@
       "id": "deployments",
       "adapter": "tags",
       "status": "ok",
-      "last_sync": "2027-01-01T06:58:52Z"
+      "last_sync": "2027-01-02T06:59:10Z"
     },
     {
       "id": "version_releases",
       "adapter": "tags",
       "status": "ok",
-      "last_sync": "2027-01-01T06:58:52Z"
+      "last_sync": "2027-01-02T06:59:10Z"
     },
     {
       "id": "customer_releases",
       "adapter": "releases",
       "status": "ok",
-      "last_sync": "2027-01-01T06:58:52Z"
+      "last_sync": "2027-01-02T06:59:10Z"
     },
     {
       "id": "work_items",
       "adapter": "github-pulls",
       "status": "ok",
-      "last_sync": "2027-01-01T06:58:52Z",
-      "cursor": "2027-01-01T06:58:52Z"
+      "last_sync": "2027-01-02T06:59:10Z",
+      "cursor": "2027-01-02T06:59:10Z"
     },
     {
       "id": "checks",
       "adapter": "github",
       "status": "ok",
-      "last_sync": "2027-01-01T06:58:52Z",
+      "last_sync": "2027-01-02T06:59:10Z",
       "counting": [
         "ontology",
         "ontology-skills",
@@ -49,7 +49,7 @@
       "id": "obligations",
       "adapter": "checks",
       "status": "ok",
-      "last_sync": "2027-01-01T06:58:52Z"
+      "last_sync": "2027-01-02T06:59:10Z"
     }
   ],
   "tracker": {
@@ -280,8 +280,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "aggregates": {
@@ -298,8 +298,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "aggregates": {
@@ -316,13 +316,19 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2027-01-01",
-        "to": "2027-01-01",
-        "days": 1
+        "to": "2027-01-02",
+        "days": 2
       },
       "complete": false,
       "aggregates": {
         "median": null,
         "p85": null
+      },
+      "to_date": {
+        "value": 0.0,
+        "n": 1,
+        "open": 1,
+        "basis": "median age of 1 still open"
       },
       "evidence": "events/2027-01.jsonl"
     },
@@ -354,13 +360,19 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2026-12-31",
-        "to": "2027-01-01",
-        "days": 2
+        "to": "2027-01-02",
+        "days": 3
       },
       "complete": false,
       "aggregates": {
         "median": null,
         "p85": null
+      },
+      "to_date": {
+        "value": 0.0,
+        "n": 1,
+        "open": 1,
+        "basis": "median age of 1 still open"
       }
     },
     {
@@ -390,8 +402,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "numerator": 1,
@@ -406,8 +418,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "numerator": 1,
@@ -422,8 +434,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2027-01-01",
-        "to": "2027-01-01",
-        "days": 1
+        "to": "2027-01-02",
+        "days": 2
       },
       "complete": false,
       "numerator": 0,
@@ -456,8 +468,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2026-12-31",
-        "to": "2027-01-01",
-        "days": 2
+        "to": "2027-01-02",
+        "days": 3
       },
       "complete": false,
       "numerator": 0,
@@ -488,8 +500,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "aggregates": {
@@ -506,8 +518,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "aggregates": {
@@ -524,8 +536,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2027-01-01",
-        "to": "2027-01-01",
-        "days": 1
+        "to": "2027-01-02",
+        "days": 2
       },
       "complete": false,
       "aggregates": {
@@ -562,8 +574,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2026-12-31",
-        "to": "2027-01-01",
-        "days": 2
+        "to": "2027-01-02",
+        "days": 3
       },
       "complete": false,
       "aggregates": {
@@ -598,8 +610,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "aggregates": {
@@ -616,8 +628,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "aggregates": {
@@ -634,8 +646,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2027-01-01",
-        "to": "2027-01-01",
-        "days": 1
+        "to": "2027-01-02",
+        "days": 2
       },
       "complete": false,
       "aggregates": {
@@ -672,8 +684,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2026-12-31",
-        "to": "2027-01-01",
-        "days": 2
+        "to": "2027-01-02",
+        "days": 3
       },
       "complete": false,
       "aggregates": {
@@ -708,8 +720,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "aggregates": {
@@ -726,8 +738,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "aggregates": {
@@ -744,8 +756,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2027-01-01",
-        "to": "2027-01-01",
-        "days": 1
+        "to": "2027-01-02",
+        "days": 2
       },
       "complete": false,
       "aggregates": {
@@ -782,8 +794,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2026-12-31",
-        "to": "2027-01-01",
-        "days": 2
+        "to": "2027-01-02",
+        "days": 3
       },
       "complete": false,
       "aggregates": {
@@ -813,13 +825,13 @@
       "measure": "deployment-frequency",
       "definition_version": "3.0.0",
       "period": "rolling-30d",
-      "value": 29.08,
+      "value": 27.0,
       "n": 27,
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false
     },
@@ -827,13 +839,13 @@
       "measure": "deployment-frequency",
       "definition_version": "3.0.0",
       "period": "rolling-90d",
-      "value": 29.08,
+      "value": 27.0,
       "n": 27,
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false
     },
@@ -846,8 +858,8 @@
       "status": "ok",
       "covered": {
         "from": "2027-01-01",
-        "to": "2027-01-01",
-        "days": 1
+        "to": "2027-01-02",
+        "days": 2
       },
       "complete": false,
       "evidence": "events/2027-01.jsonl"
@@ -876,8 +888,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-31",
-        "to": "2027-01-01",
-        "days": 2
+        "to": "2027-01-02",
+        "days": 3
       },
       "complete": false
     },
@@ -904,8 +916,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "numerator": 1,
@@ -920,8 +932,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "numerator": 1,
@@ -936,8 +948,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2027-01-01",
-        "to": "2027-01-01",
-        "days": 1
+        "to": "2027-01-02",
+        "days": 2
       },
       "complete": false,
       "numerator": 0,
@@ -970,8 +982,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2026-12-31",
-        "to": "2027-01-01",
-        "days": 2
+        "to": "2027-01-02",
+        "days": 3
       },
       "complete": false,
       "numerator": 0,
@@ -1002,8 +1014,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "aggregates": {
@@ -1025,8 +1037,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "aggregates": {
@@ -1048,8 +1060,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2027-01-01",
-        "to": "2027-01-01",
-        "days": 1
+        "to": "2027-01-02",
+        "days": 2
       },
       "complete": false,
       "aggregates": {
@@ -1091,8 +1103,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2026-12-31",
-        "to": "2027-01-01",
-        "days": 2
+        "to": "2027-01-02",
+        "days": 3
       },
       "complete": false,
       "aggregates": {
@@ -1132,8 +1144,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "numerator": 1,
@@ -1148,8 +1160,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "numerator": 1,
@@ -1164,8 +1176,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2027-01-01",
-        "to": "2027-01-01",
-        "days": 1
+        "to": "2027-01-02",
+        "days": 2
       },
       "complete": false,
       "numerator": 0,
@@ -1198,8 +1210,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2026-12-31",
-        "to": "2027-01-01",
-        "days": 2
+        "to": "2027-01-02",
+        "days": 3
       },
       "complete": false,
       "numerator": 0,
@@ -1230,8 +1242,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "numerator": 54,
@@ -1246,8 +1258,8 @@
       "status": "ok",
       "covered": {
         "from": "2026-12-17",
-        "to": "2027-01-01",
-        "days": 16
+        "to": "2027-01-02",
+        "days": 17
       },
       "complete": false,
       "numerator": 54,
@@ -1262,8 +1274,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2027-01-01",
-        "to": "2027-01-01",
-        "days": 1
+        "to": "2027-01-02",
+        "days": 2
       },
       "complete": false,
       "numerator": 0,
@@ -1296,8 +1308,8 @@
       "status": "insufficient_evidence",
       "covered": {
         "from": "2026-12-31",
-        "to": "2027-01-01",
-        "days": 2
+        "to": "2027-01-02",
+        "days": 3
       },
       "complete": false,
       "numerator": 0,
