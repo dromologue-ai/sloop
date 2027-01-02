@@ -46,6 +46,14 @@ python3 -m unittest discover -s skills/sloop-setup/scripts/tests
 The repository's CI runs all three on every pull request. A change to a measure's
 definition raises that definition's version as well as the skill's.
 
+## When a check fails on GitHub
+
+Read the failed job's log and find the cause before pushing again. Fix it, then
+pass the same checks on your own machine with the commands the workflow runs.
+Where a check cannot run there, say so in the pull request and push once with
+the cause stated. Start a run again unchanged only when its log shows a fault
+outside the repository, and only once.
+
 ## superpowers
 
 The S Loop wraps the [superpowers](https://github.com/obra/superpowers) skills
