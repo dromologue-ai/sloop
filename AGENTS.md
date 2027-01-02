@@ -12,8 +12,7 @@ through the loop the repository describes. Four standing orders from the maintai
   its jobs. Two of them ask whether something newer has been published (`python3 tools/ontology_skills.py --latest` and
   `python3 tools/superpowers.py --latest`) and fail on any change at all when it has, so start by running
   `python3 tools/ontology_skills.py` and commit what it changes. Bring the branch level with `main` first and push once.
-  Never start a run to see what a check says. When a run does fail, read its log, fix the cause and pass the same step
-  outside GitHub before pushing again.
+  Never start a run to see what a check says. What to do when one fails is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Park what is failing.** A part that fails and needs more work, or an answer from the maintainer, moves to a branch
   of its own with no pull request, so that it starts no run. Say in the pull request of the rest what was parked and
   what it waits for, and go on with the rest.
